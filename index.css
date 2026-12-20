@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg-app: #f1f3f6;
+    --bg-card: #ffffff;
+    --bg-subtle: #f8fafc;
+    --bg-header: rgba(255, 255, 255, 0.96);
+    --bg-table-head: #f3f4f6;
+    --border-classic: #d1d5db;
+    --border-soft: #e5e7eb;
+    --text-primary: #111827;
+    --text-secondary: #4b5563;
+    --text-muted: #6b7280;
+    --up-color: #16a34a;
+    --down-color: #dc2626;
+  }
+
+  /* Image-3 Inspired Obsidian-Emerald Trading Terminal Palette */
+  html.dark {
+    color-scheme: dark;
+    --bg-app: #0b0f0e;
+    --bg-card: #131a18;
+    --bg-subtle: #17201d;
+    --bg-header: rgba(16, 22, 20, 0.96);
+    --bg-table-head: #161f1c;
+    --border-classic: #222e2a;
+    --border-soft: #1b2522;
+    --text-primary: #f1f5f9;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --up-color: #10b981;
+    --down-color: #ef4444;
+  }
+
+  html,
+  body {
+    font-family: 'Inter', 'Noto Sans Gujarati', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    overflow-x: hidden;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+}
+
+.classic-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-classic);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+}
+
+html.dark .classic-card {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+.classic-subtle {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-soft);
+}
+
+.classic-thead {
+  background-color: var(--bg-table-head);
+  border-bottom: 1px solid var(--border-classic);
+  color: var(--text-secondary);
+}
+
+.font-display {
+  font-family: 'Space Grotesk', 'Inter', 'Noto Sans Gujarati', sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ultra-clean readable Arial font for Tips, CONTRACT OVER, Daily Position & Massages */
+.font-clean,
+.font-clean .font-mono-num,
+.font-clean .font-display {
+  font-family: Arial, Helvetica, 'Liberation Sans', sans-serif !important;
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(107, 114, 128, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(107, 114, 128, 0.7);
+}
+
+@keyframes tick-up {
+  0% { background-color: rgba(16, 185, 129, 0.18); }
+  100% { background-color: transparent; }
+}
+
+@keyframes tick-down {
+  0% { background-color: rgba(239, 68, 68, 0.18); }
+  100% { background-color: transparent; }
+}
+
+.flash-up {
+  animation: tick-up 220ms ease-out;
+}
+
+.flash-down {
+  animation: tick-down 220ms ease-out;
+}

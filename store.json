@@ -1,0 +1,1981 @@
+{
+  "version": 7,
+  "openSignals": [
+    {
+      "id": "SIG-HDFCBANK-67d3955d",
+      "date": "18/12/2026",
+      "time": "12:35:00 PM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797577500000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "HDFCBANK",
+      "scriptName": "HDFCBANK",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-1 Hit • Hold for Target-2 (₹22.8)",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 880,
+      "strikeLabel": "880 CE",
+      "lotSize": 650,
+      "pinned": true,
+      "entry": 10.3,
+      "liveRate": 10.3,
+      "pnl": 0,
+      "target1": 17.8,
+      "target2": 22.8,
+      "sl": 5.3,
+      "initialSl": 5.3,
+      "t1Hit": true,
+      "result": "OPEN",
+      "chancePct": 90,
+      "underlyingEntryPrice": 878.2,
+      "underlyingLivePrice": 876.45,
+      "entryCandleTime": 1797577500,
+      "entryCandlePrice": 878.2,
+      "optionAtr": 5,
+      "optionVwapAtEntry": 10.1,
+      "checklist": [
+        {
+          "label": "Trend (15m ORB + VWAP + PDH/PDL)",
+          "labelGu": "ટ્રેન્ડ (15m ORB + VWAP + PDH/PDL)",
+          "passed": true,
+          "detail": "Close 878.2 | ORB 876.0/867.0"
+        },
+        {
+          "label": "Momentum (RVOL 0.6x, ADX>22, RSI)",
+          "labelGu": "મોમેન્ટમ (RVOL 0.6x, ADX 25.7)",
+          "passed": true,
+          "detail": "RVOL 0.63x | ADX 25.7 | RSI 65.4"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹10.3 vs VWAP ₹10.1"
+        },
+        {
+          "label": "Room to Move (No Immediate Pivot Block)",
+          "labelGu": "જગ્યા (Pivot / PDH-PDL બ્રેકઆઉટ)",
+          "passed": true,
+          "detail": "R1 883.3 / S1 863.8"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 5.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797577800000,
+      "trailingSl": 10.3
+    },
+    {
+      "id": "SIG-KOTAKBANK-ad723dd4",
+      "date": "18/12/2026",
+      "time": "12:10:00 PM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797576000000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "KOTAKBANK",
+      "scriptName": "KOTAKBANK",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-1 Hit • Hold for Target-2 (₹21)",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 520,
+      "strikeLabel": "520 CE",
+      "lotSize": 2000,
+      "pinned": false,
+      "entry": 8.5,
+      "liveRate": 8.5,
+      "pnl": 0,
+      "target1": 16,
+      "target2": 21,
+      "sl": 3.5,
+      "initialSl": 3.5,
+      "t1Hit": true,
+      "result": "OPEN",
+      "chancePct": 90,
+      "underlyingEntryPrice": 523.25,
+      "underlyingLivePrice": 520.85,
+      "entryCandleTime": 1797576000,
+      "entryCandlePrice": 523.25,
+      "optionAtr": 5,
+      "optionVwapAtEntry": 7.7,
+      "checklist": [
+        {
+          "label": "Trend (15m ORB + VWAP + PDH/PDL)",
+          "labelGu": "ટ્રેન્ડ (15m ORB + VWAP + PDH/PDL)",
+          "passed": true,
+          "detail": "Close 523.3 | ORB 520.0/517.5"
+        },
+        {
+          "label": "Momentum (RVOL 1.2x, ADX>22, RSI)",
+          "labelGu": "મોમેન્ટમ (RVOL 1.2x, ADX 30.1)",
+          "passed": true,
+          "detail": "RVOL 1.21x | ADX 30.1 | RSI 61.7"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹8.5 vs VWAP ₹7.7"
+        },
+        {
+          "label": "Room to Move (No Immediate Pivot Block)",
+          "labelGu": "જગ્યા (Pivot / PDH-PDL બ્રેકઆઉટ)",
+          "passed": true,
+          "detail": "R1 523.2 / S1 515.5"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 5.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797578700000,
+      "trailingSl": 8.5
+    }
+  ],
+  "contractOverSignals": [
+    {
+      "id": "SIG-GOLDM-eff758b5",
+      "date": "18/12/2026",
+      "time": "08:55:00 PM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797607500000,
+      "segment": "MCX",
+      "callPut": "PE",
+      "scriptId": "GOLDM",
+      "scriptName": "GOLD MINI",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 124000,
+      "strikeLabel": "124000 PE",
+      "lotSize": 10,
+      "pinned": false,
+      "entry": 1410,
+      "liveRate": 1525,
+      "pnl": 1150,
+      "target1": 1479,
+      "target2": 1525,
+      "sl": 1364,
+      "initialSl": 1364,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 92,
+      "underlyingEntryPrice": 124218,
+      "underlyingLivePrice": 124215,
+      "entryCandleTime": 1797607500,
+      "entryCandlePrice": 124218,
+      "optionAtr": 46.1,
+      "optionVwapAtEntry": 1305.6,
+      "checklist": [
+        {
+          "label": "Trend (Session VWAP + CPR BC)",
+          "labelGu": "ટ્રેન્ડ (VWAP અને CPR BC નીચે)",
+          "passed": true,
+          "detail": "124218 vs VWAP 125309"
+        },
+        {
+          "label": "Momentum (ADX>22 & RSI <40)",
+          "labelGu": "મોમેન્ટમ (ADX 27.2 & RSI 44.7)",
+          "passed": false,
+          "detail": "ADX 27.2 | RSI 44.7"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹1410.0 vs VWAP ₹1305.6"
+        },
+        {
+          "label": "MCX Prime Session (5:30–10:30 PM)",
+          "labelGu": "MCX પ્રાઇમ સેશન (5:30–10:30 PM)",
+          "passed": true,
+          "detail": "High COMEX Momentum"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 46.1)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797607800000,
+      "trailingSl": 1410,
+      "closedAt": 1797607800000,
+      "exitCandleTime": 1797607800,
+      "exitCandlePrice": 124215
+    },
+    {
+      "id": "SIG-GOLDM-f2541e6a",
+      "date": "18/12/2026",
+      "time": "08:45:00 PM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797606900000,
+      "segment": "MCX",
+      "callPut": "PE",
+      "scriptId": "GOLDM",
+      "scriptName": "GOLD MINI",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 124500,
+      "strikeLabel": "124500 PE",
+      "lotSize": 10,
+      "pinned": false,
+      "entry": 1618,
+      "liveRate": 2066,
+      "pnl": 4480,
+      "target1": 1887,
+      "target2": 2066,
+      "sl": 1439,
+      "initialSl": 1439,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 92,
+      "underlyingEntryPrice": 124269,
+      "underlyingLivePrice": 124269,
+      "entryCandleTime": 1797606900,
+      "entryCandlePrice": 124269,
+      "optionAtr": 179.3,
+      "optionVwapAtEntry": 1389,
+      "checklist": [
+        {
+          "label": "Trend (Session VWAP + CPR BC)",
+          "labelGu": "ટ્રેન્ડ (VWAP અને CPR BC નીચે)",
+          "passed": true,
+          "detail": "124269 vs VWAP 125330"
+        },
+        {
+          "label": "Momentum (ADX>22 & RSI <40)",
+          "labelGu": "મોમેન્ટમ (ADX 28.0 & RSI 46.4)",
+          "passed": false,
+          "detail": "ADX 28.0 | RSI 46.4"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹1618.0 vs VWAP ₹1389.0"
+        },
+        {
+          "label": "MCX Prime Session (5:30–10:30 PM)",
+          "labelGu": "MCX પ્રાઇમ સેશન (5:30–10:30 PM)",
+          "passed": true,
+          "detail": "High COMEX Momentum"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 179.3)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797607200000,
+      "trailingSl": 1618,
+      "closedAt": 1797607200000,
+      "exitCandleTime": 1797607200,
+      "exitCandlePrice": 124269
+    },
+    {
+      "id": "IND1-SBIN-1797586500-7d6e28",
+      "date": "18/12/2026",
+      "time": "03:05:00 PM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797586500000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "SBIN",
+      "scriptName": "SBIN",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 1100,
+      "strikeLabel": "1100 CE",
+      "lotSize": 750,
+      "pinned": false,
+      "entry": 17.55,
+      "liveRate": 21.1,
+      "pnl": 2663,
+      "target1": 19.6,
+      "target2": 21.1,
+      "sl": 15.85,
+      "initialSl": 15.85,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 80,
+      "underlyingEntryPrice": 1103.2,
+      "underlyingLivePrice": 1103.2,
+      "entryCandleTime": 1797586500,
+      "entryCandlePrice": 1103.2,
+      "optionAtr": 2.4,
+      "optionVwapAtEntry": 1094.2,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 1103.2 vs VWAP 1094.2"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 1099.5 | EMA21 1098.2"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 3.07 (prev 2.55)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 27.4 + DI & RSI 64.3",
+          "passed": true,
+          "detail": "ADX 27.4 | +DI 31.9 / -DI 11.9 | RSI 64.3"
+        },
+        {
+          "label": "Vol Spike (1.29x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 1.29x | ClosePos 95% | SL1/SL2 6/8"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 6 pts | SL2: 8 pts | T1/T2: 71/88 pts"
+      ],
+      "t1HitAt": 1797586800000,
+      "trailingSl": 17.55,
+      "closedAt": 1797586800000,
+      "exitCandleTime": 1797586800,
+      "exitCandlePrice": 1104.8
+    },
+    {
+      "id": "IND1-SBIN-1797584400-3f6ad3",
+      "date": "18/12/2026",
+      "time": "02:30:00 PM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797584400000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "SBIN",
+      "scriptName": "SBIN",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "SL Hit • Closed",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 1100,
+      "strikeLabel": "1100 CE",
+      "lotSize": 750,
+      "pinned": false,
+      "entry": 16.8,
+      "liveRate": 15.05,
+      "pnl": -1312,
+      "target1": 18.9,
+      "target2": 20.4,
+      "sl": 15.05,
+      "initialSl": 15.05,
+      "t1Hit": false,
+      "result": "SL Hit",
+      "chancePct": 81,
+      "underlyingEntryPrice": 1101.7,
+      "underlyingLivePrice": 1101.7,
+      "entryCandleTime": 1797584400,
+      "entryCandlePrice": 1101.7,
+      "optionAtr": 2.5,
+      "optionVwapAtEntry": 1093.5,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 1101.7 vs VWAP 1093.5"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 1097.4 | EMA21 1096.9"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 1.22 (prev 0.06)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 22.7 + DI & RSI 64.2",
+          "passed": true,
+          "detail": "ADX 22.7 | +DI 33.4 / -DI 15.8 | RSI 64.2"
+        },
+        {
+          "label": "Vol Spike (1.92x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 1.92x | ClosePos 75% | SL1/SL2 6/8"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 6 pts | SL2: 8 pts | T1/T2: 71/89 pts"
+      ],
+      "closedAt": 1797584700000,
+      "exitCandleTime": 1797584700,
+      "exitCandlePrice": 1098.2
+    },
+    {
+      "id": "IND1-SBIN-1797572400-705605",
+      "date": "18/12/2026",
+      "time": "11:10:00 AM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797572400000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "SBIN",
+      "scriptName": "SBIN",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 1100,
+      "strikeLabel": "1100 CE",
+      "lotSize": 750,
+      "pinned": false,
+      "entry": 14.55,
+      "liveRate": 20.05,
+      "pnl": 4125,
+      "target1": 17.8,
+      "target2": 20.05,
+      "sl": 11.9,
+      "initialSl": 11.9,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 94,
+      "underlyingEntryPrice": 1097.4,
+      "underlyingLivePrice": 1097.4,
+      "entryCandleTime": 1797572400,
+      "entryCandlePrice": 1097.4,
+      "optionAtr": 3.8,
+      "optionVwapAtEntry": 1085.2,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 1097.4 vs VWAP 1085.2"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 1087.9 | EMA21 1084.5"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 7.55 (prev 5.52)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 38.9 + DI & RSI 79.1",
+          "passed": true,
+          "detail": "ADX 38.9 | +DI 41.0 / -DI 6.7 | RSI 79.1"
+        },
+        {
+          "label": "Vol Spike (1.55x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 1.55x | ClosePos 75% | SL1/SL2 12/14"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 12 pts | SL2: 14 pts | T1/T2: 72/90 pts"
+      ],
+      "t1HitAt": 1797572700000,
+      "trailingSl": 14.55,
+      "closedAt": 1797572700000,
+      "exitCandleTime": 1797572700,
+      "exitCandlePrice": 1098.9
+    },
+    {
+      "id": "SIG-SBIN-d079ab6c",
+      "date": "18/12/2026",
+      "time": "11:45:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797574500000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "SBIN",
+      "scriptName": "SBIN",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "SL Hit • Closed",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 1100,
+      "strikeLabel": "1100 CE",
+      "lotSize": 750,
+      "pinned": false,
+      "entry": 22.15,
+      "liveRate": 17.15,
+      "pnl": -3750,
+      "target1": 29.65,
+      "target2": 34.65,
+      "sl": 17.15,
+      "initialSl": 17.15,
+      "t1Hit": false,
+      "result": "SL Hit",
+      "chancePct": 90,
+      "underlyingEntryPrice": 1103.8,
+      "underlyingLivePrice": 1099.5,
+      "entryCandleTime": 1797574500,
+      "entryCandlePrice": 1103.8,
+      "optionAtr": 5,
+      "optionVwapAtEntry": 18.5,
+      "checklist": [
+        {
+          "label": "Trend (15m ORB + VWAP + PDH/PDL)",
+          "labelGu": "ટ્રેન્ડ (15m ORB + VWAP + PDH/PDL)",
+          "passed": true,
+          "detail": "Close 1103.8 | ORB 1088.4/1076.4"
+        },
+        {
+          "label": "Momentum (RVOL 1.7x, ADX>22, RSI)",
+          "labelGu": "મોમેન્ટમ (RVOL 1.7x, ADX 49.3)",
+          "passed": true,
+          "detail": "RVOL 1.69x | ADX 49.3 | RSI 73.6"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹22.1 vs VWAP ₹18.5"
+        },
+        {
+          "label": "Room to Move (No Immediate Pivot Block)",
+          "labelGu": "જગ્યા (Pivot / PDH-PDL બ્રેકઆઉટ)",
+          "passed": true,
+          "detail": "R1 1095.0 / S1 1073.2"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 5.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "closedAt": 1797574800000,
+      "exitCandleTime": 1797574800,
+      "exitCandlePrice": 1099.5
+    },
+    {
+      "id": "SIG-SBIN-fdf54a9f",
+      "date": "18/12/2026",
+      "time": "11:35:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797573900000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "SBIN",
+      "scriptName": "SBIN",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "SL Hit • Closed",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 1100,
+      "strikeLabel": "1100 CE",
+      "lotSize": 750,
+      "pinned": false,
+      "entry": 22.15,
+      "liveRate": 17.15,
+      "pnl": -3750,
+      "target1": 29.65,
+      "target2": 34.65,
+      "sl": 17.15,
+      "initialSl": 17.15,
+      "t1Hit": false,
+      "result": "SL Hit",
+      "chancePct": 90,
+      "underlyingEntryPrice": 1101.5,
+      "underlyingLivePrice": 1100,
+      "entryCandleTime": 1797573900,
+      "entryCandlePrice": 1101.5,
+      "optionAtr": 5,
+      "optionVwapAtEntry": 19.4,
+      "checklist": [
+        {
+          "label": "Trend (15m ORB + VWAP + PDH/PDL)",
+          "labelGu": "ટ્રેન્ડ (15m ORB + VWAP + PDH/PDL)",
+          "passed": true,
+          "detail": "Close 1101.5 | ORB 1088.4/1076.4"
+        },
+        {
+          "label": "Momentum (RVOL 1.0x, ADX>22, RSI)",
+          "labelGu": "મોમેન્ટમ (RVOL 1.0x, ADX 46.7)",
+          "passed": true,
+          "detail": "RVOL 0.96x | ADX 46.7 | RSI 73.7"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹22.1 vs VWAP ₹19.4"
+        },
+        {
+          "label": "Room to Move (No Immediate Pivot Block)",
+          "labelGu": "જગ્યા (Pivot / PDH-PDL બ્રેકઆઉટ)",
+          "passed": true,
+          "detail": "R1 1095.0 / S1 1073.2"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 5.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "closedAt": 1797574200000,
+      "exitCandleTime": 1797574200,
+      "exitCandlePrice": 1100
+    },
+    {
+      "id": "IND1-ICICIBANK-1797585600-b4cb2d",
+      "date": "18/12/2026",
+      "time": "02:50:00 PM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797585600000,
+      "segment": "STOCK",
+      "callPut": "PE",
+      "scriptId": "ICICIBANK",
+      "scriptName": "ICICIBANK",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 1640,
+      "strikeLabel": "1640 PE",
+      "lotSize": 700,
+      "pinned": false,
+      "entry": 10.55,
+      "liveRate": 13.3,
+      "pnl": 1925,
+      "target1": 12.15,
+      "target2": 13.3,
+      "sl": 9.2,
+      "initialSl": 9.2,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 82,
+      "underlyingEntryPrice": 1644,
+      "underlyingLivePrice": 1644,
+      "entryCandleTime": 1797585600,
+      "entryCandlePrice": 1644,
+      "optionAtr": 1.9,
+      "optionVwapAtEntry": 1649.8,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close < VWAP)",
+          "labelGu": "સેશન VWAP (નીચે)",
+          "passed": true,
+          "detail": "Close 1644.0 vs VWAP 1649.8"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 < 21 Falling)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 1647.6 | EMA21 1648.6"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom -0.04 (prev 0.66)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 27.1 + DI & RSI 31.6",
+          "passed": true,
+          "detail": "ADX 27.1 | +DI 12.5 / -DI 33.2 | RSI 31.6"
+        },
+        {
+          "label": "Vol Spike (1.39x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 1.39x | ClosePos 0% | SL1/SL2 5/7"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 5 pts | SL2: 7 pts | T1/T2: 70/88 pts"
+      ],
+      "t1HitAt": 1797585900000,
+      "trailingSl": 10.55,
+      "closedAt": 1797585900000,
+      "exitCandleTime": 1797585900,
+      "exitCandlePrice": 1644.5
+    },
+    {
+      "id": "SIG-BANKNIFTY-a98aefb1",
+      "date": "18/12/2026",
+      "time": "12:00:00 PM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797575400000,
+      "segment": "INDEX",
+      "callPut": "CE",
+      "scriptId": "BANKNIFTY",
+      "scriptName": "BANK NIFTY",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "SL Hit • Closed",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 63800,
+      "strikeLabel": "63800 CE",
+      "lotSize": 30,
+      "pinned": false,
+      "entry": 797.1,
+      "liveRate": 731.1,
+      "pnl": -1980,
+      "target1": 896.15,
+      "target2": 962.15,
+      "sl": 731.1,
+      "initialSl": 731.1,
+      "t1Hit": true,
+      "result": "SL Hit",
+      "chancePct": 90,
+      "underlyingEntryPrice": 63836,
+      "underlyingLivePrice": 63794.95,
+      "entryCandleTime": 1797575400,
+      "entryCandlePrice": 63836,
+      "optionAtr": 66,
+      "optionVwapAtEntry": 770.1,
+      "checklist": [
+        {
+          "label": "Trend (Session VWAP + CPR TC)",
+          "labelGu": "ટ્રેન્ડ (Session VWAP અને CPR TC ઉપર)",
+          "passed": true,
+          "detail": "63836.0 vs Session VWAP 63582.2 / CPR 63500.6"
+        },
+        {
+          "label": "Momentum (ADX>22 & RSI >60)",
+          "labelGu": "મોમેન્ટમ (ADX 29.6 & RSI 59.6)",
+          "passed": false,
+          "detail": "ADX 29.6 | RSI 59.6"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹797.1 vs VWAP ₹770.1"
+        },
+        {
+          "label": "Room to Move (CPR / PDH-PDL / Round Level)",
+          "labelGu": "જગ્યા (CPR / PDH-PDL / 500 રાઉન્ડ લેવલ)",
+          "passed": true,
+          "detail": "Next Round 64000 (164 pts away)"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 66.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [
+        "Breadth: 1/4 Bullish"
+      ],
+      "t1HitAt": 1797575700000,
+      "trailingSl": 797.1,
+      "closedAt": 1797576600000,
+      "exitCandleTime": 1797576600,
+      "exitCandlePrice": 63794.95
+    },
+    {
+      "id": "SIG-BANKNIFTY-ee8339ed",
+      "date": "18/12/2026",
+      "time": "11:35:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797573900000,
+      "segment": "INDEX",
+      "callPut": "CE",
+      "scriptId": "BANKNIFTY",
+      "scriptName": "BANK NIFTY",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 63900,
+      "strikeLabel": "63900 CE",
+      "lotSize": 30,
+      "pinned": false,
+      "entry": 742.3,
+      "liveRate": 821.45,
+      "pnl": 2375,
+      "target1": 789.8,
+      "target2": 821.45,
+      "sl": 710.65,
+      "initialSl": 710.65,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 97,
+      "underlyingEntryPrice": 63915.2,
+      "underlyingLivePrice": 63887.1,
+      "entryCandleTime": 1797573900,
+      "entryCandlePrice": 63915.2,
+      "optionAtr": 31.7,
+      "optionVwapAtEntry": 696.3,
+      "checklist": [
+        {
+          "label": "Trend (Session VWAP + CPR TC)",
+          "labelGu": "ટ્રેન્ડ (Session VWAP અને CPR TC ઉપર)",
+          "passed": true,
+          "detail": "63915.2 vs Session VWAP 63534.6 / CPR 63500.6"
+        },
+        {
+          "label": "Momentum (ADX>22 & RSI >60)",
+          "labelGu": "મોમેન્ટમ (ADX 30.0 & RSI 69.8)",
+          "passed": true,
+          "detail": "ADX 30.0 | RSI 69.8"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹742.3 vs VWAP ₹696.3"
+        },
+        {
+          "label": "Room to Move (CPR / PDH-PDL / Round Level)",
+          "labelGu": "જગ્યા (CPR / PDH-PDL / 500 રાઉન્ડ લેવલ)",
+          "passed": true,
+          "detail": "Next Round 64000 (85 pts away)"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 31.7)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [
+        "Breadth: 1/4 Bullish"
+      ],
+      "t1HitAt": 1797574200000,
+      "trailingSl": 742.3,
+      "closedAt": 1797574200000,
+      "exitCandleTime": 1797574200,
+      "exitCandlePrice": 63887.1
+    },
+    {
+      "id": "SIG-TRENT-f6471d21",
+      "date": "18/12/2026",
+      "time": "03:25:00 PM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797587700000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "TRENT",
+      "scriptName": "TRENT",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 3300,
+      "strikeLabel": "3300 CE",
+      "lotSize": 225,
+      "pinned": false,
+      "entry": 40.95,
+      "liveRate": 53.45,
+      "pnl": 2813,
+      "target1": 48.45,
+      "target2": 53.45,
+      "sl": 35.95,
+      "initialSl": 35.95,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 97,
+      "underlyingEntryPrice": 3275.8,
+      "underlyingLivePrice": 3195.9,
+      "entryCandleTime": 1797587700,
+      "entryCandlePrice": 3275.8,
+      "optionAtr": 5,
+      "optionVwapAtEntry": 36,
+      "checklist": [
+        {
+          "label": "Trend (15m ORB + VWAP + PDH/PDL)",
+          "labelGu": "ટ્રેન્ડ (15m ORB + VWAP + PDH/PDL)",
+          "passed": true,
+          "detail": "Close 3275.8 | ORB 3223.0/3191.0"
+        },
+        {
+          "label": "Momentum (RVOL 2.0x, ADX>22, RSI)",
+          "labelGu": "મોમેન્ટમ (RVOL 2.0x, ADX 31.2)",
+          "passed": true,
+          "detail": "RVOL 2.03x | ADX 31.2 | RSI 69.0"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹41.0 vs VWAP ₹36.0"
+        },
+        {
+          "label": "Room to Move (No Immediate Pivot Block)",
+          "labelGu": "જગ્યા (Pivot / PDH-PDL બ્રેકઆઉટ)",
+          "passed": true,
+          "detail": "R1 3268.3 / S1 3172.2"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 5.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797588000000,
+      "trailingSl": 40.95,
+      "closedAt": 1797588000000,
+      "exitCandleTime": 1797588000,
+      "exitCandlePrice": 3195.9
+    },
+    {
+      "id": "SIG-TRENT-dad7d202",
+      "date": "18/12/2026",
+      "time": "03:05:00 PM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797586500000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "TRENT",
+      "scriptName": "TRENT",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 3250,
+      "strikeLabel": "3250 CE",
+      "lotSize": 225,
+      "pinned": false,
+      "entry": 56.75,
+      "liveRate": 69.25,
+      "pnl": 2813,
+      "target1": 64.25,
+      "target2": 69.25,
+      "sl": 51.75,
+      "initialSl": 51.75,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 97,
+      "underlyingEntryPrice": 3256.1,
+      "underlyingLivePrice": 3276.9,
+      "entryCandleTime": 1797586500,
+      "entryCandlePrice": 3256.1,
+      "optionAtr": 5,
+      "optionVwapAtEntry": 46.4,
+      "checklist": [
+        {
+          "label": "Trend (15m ORB + VWAP + PDH/PDL)",
+          "labelGu": "ટ્રેન્ડ (15m ORB + VWAP + PDH/PDL)",
+          "passed": true,
+          "detail": "Close 3256.1 | ORB 3223.0/3191.0"
+        },
+        {
+          "label": "Momentum (RVOL 3.4x, ADX>22, RSI)",
+          "labelGu": "મોમેન્ટમ (RVOL 3.4x, ADX 23.2)",
+          "passed": true,
+          "detail": "RVOL 3.42x | ADX 23.2 | RSI 69.2"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹56.8 vs VWAP ₹46.4"
+        },
+        {
+          "label": "Room to Move (No Immediate Pivot Block)",
+          "labelGu": "જગ્યા (Pivot / PDH-PDL બ્રેકઆઉટ)",
+          "passed": true,
+          "detail": "R1 3268.3 / S1 3172.2"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 5.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797586800000,
+      "trailingSl": 56.75,
+      "closedAt": 1797586800000,
+      "exitCandleTime": 1797586800,
+      "exitCandlePrice": 3276.9
+    },
+    {
+      "id": "IND1-RELIANCE-1797568500-30cdd9",
+      "date": "18/12/2026",
+      "time": "10:05:00 AM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797568500000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "RELIANCE",
+      "scriptName": "RELIANCE",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 1240,
+      "strikeLabel": "1240 CE",
+      "lotSize": 500,
+      "pinned": false,
+      "entry": 23.9,
+      "liveRate": 28.45,
+      "pnl": 2275,
+      "target1": 26.55,
+      "target2": 28.45,
+      "sl": 21.7,
+      "initialSl": 21.7,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 87,
+      "underlyingEntryPrice": 1247.1,
+      "underlyingLivePrice": 1247.1,
+      "entryCandleTime": 1797568500,
+      "entryCandlePrice": 1247.1,
+      "optionAtr": 3.1,
+      "optionVwapAtEntry": 1244.4,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 1247.1 vs VWAP 1244.4"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 1244.6 | EMA21 1242.4"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 5.33 (prev 4.78)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 32.6 + DI & RSI 65.7",
+          "passed": true,
+          "detail": "ADX 32.6 | +DI 31.6 / -DI 11.0 | RSI 65.7"
+        },
+        {
+          "label": "Vol Spike (1.96x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 1.96x | ClosePos 72% | SL1/SL2 5/8"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 5 pts | SL2: 8 pts | T1/T2: 72/90 pts"
+      ],
+      "t1HitAt": 1797568800000,
+      "trailingSl": 23.9,
+      "closedAt": 1797568800000,
+      "exitCandleTime": 1797568800,
+      "exitCandlePrice": 1245.5
+    },
+    {
+      "id": "SIG-RELIANCE-e0d7ddd3",
+      "date": "18/12/2026",
+      "time": "11:45:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797574500000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "RELIANCE",
+      "scriptName": "RELIANCE",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 1260,
+      "strikeLabel": "1260 CE",
+      "lotSize": 500,
+      "pinned": false,
+      "entry": 13.15,
+      "liveRate": 25.65,
+      "pnl": 6250,
+      "target1": 20.65,
+      "target2": 25.65,
+      "sl": 8.15,
+      "initialSl": 8.15,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 90,
+      "underlyingEntryPrice": 1259.8,
+      "underlyingLivePrice": 1255.6,
+      "entryCandleTime": 1797574500,
+      "entryCandlePrice": 1259.8,
+      "optionAtr": 5,
+      "optionVwapAtEntry": 13,
+      "checklist": [
+        {
+          "label": "Trend (15m ORB + VWAP + PDH/PDL)",
+          "labelGu": "ટ્રેન્ડ (15m ORB + VWAP + PDH/PDL)",
+          "passed": true,
+          "detail": "Close 1259.8 | ORB 1247.9/1240.5"
+        },
+        {
+          "label": "Momentum (RVOL 0.5x, ADX>22, RSI)",
+          "labelGu": "મોમેન્ટમ (RVOL 0.5x, ADX 46.7)",
+          "passed": true,
+          "detail": "RVOL 0.53x | ADX 46.7 | RSI 71.3"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹13.2 vs VWAP ₹13.0"
+        },
+        {
+          "label": "Room to Move (No Immediate Pivot Block)",
+          "labelGu": "જગ્યા (Pivot / PDH-PDL બ્રેકઆઉટ)",
+          "passed": true,
+          "detail": "R1 1249.6 / S1 1229.8"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 5.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797574800000,
+      "trailingSl": 13.15,
+      "closedAt": 1797574800000,
+      "exitCandleTime": 1797574800,
+      "exitCandlePrice": 1255.6
+    },
+    {
+      "id": "SIG-RELIANCE-21df5988",
+      "date": "18/12/2026",
+      "time": "11:35:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797573900000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "RELIANCE",
+      "scriptName": "RELIANCE",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 1260,
+      "strikeLabel": "1260 CE",
+      "lotSize": 500,
+      "pinned": false,
+      "entry": 13.15,
+      "liveRate": 25.65,
+      "pnl": 6250,
+      "target1": 20.65,
+      "target2": 25.65,
+      "sl": 8.15,
+      "initialSl": 8.15,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 90,
+      "underlyingEntryPrice": 1258.1,
+      "underlyingLivePrice": 1258.8,
+      "entryCandleTime": 1797573900,
+      "entryCandlePrice": 1258.1,
+      "optionAtr": 5,
+      "optionVwapAtEntry": 12.9,
+      "checklist": [
+        {
+          "label": "Trend (15m ORB + VWAP + PDH/PDL)",
+          "labelGu": "ટ્રેન્ડ (15m ORB + VWAP + PDH/PDL)",
+          "passed": true,
+          "detail": "Close 1258.1 | ORB 1247.9/1240.5"
+        },
+        {
+          "label": "Momentum (RVOL 0.6x, ADX>22, RSI)",
+          "labelGu": "મોમેન્ટમ (RVOL 0.6x, ADX 46.8)",
+          "passed": true,
+          "detail": "RVOL 0.58x | ADX 46.8 | RSI 68.1"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹13.2 vs VWAP ₹12.9"
+        },
+        {
+          "label": "Room to Move (No Immediate Pivot Block)",
+          "labelGu": "જગ્યા (Pivot / PDH-PDL બ્રેકઆઉટ)",
+          "passed": true,
+          "detail": "R1 1249.6 / S1 1229.8"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 5.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797574200000,
+      "trailingSl": 13.15,
+      "closedAt": 1797574200000,
+      "exitCandleTime": 1797574200,
+      "exitCandlePrice": 1258.8
+    },
+    {
+      "id": "IND1-HDFCBANK-1797584700-4f4734",
+      "date": "18/12/2026",
+      "time": "02:35:00 PM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797584700000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "HDFCBANK",
+      "scriptName": "HDFCBANK",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 880,
+      "strikeLabel": "880 CE",
+      "lotSize": 650,
+      "pinned": false,
+      "entry": 13.25,
+      "liveRate": 15.1,
+      "pnl": 1202,
+      "target1": 14.3,
+      "target2": 15.1,
+      "sl": 12.4,
+      "initialSl": 12.4,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 88,
+      "underlyingEntryPrice": 882.1,
+      "underlyingLivePrice": 882.1,
+      "entryCandleTime": 1797584700,
+      "entryCandlePrice": 882.1,
+      "optionAtr": 1.2,
+      "optionVwapAtEntry": 877.3,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 882.1 vs VWAP 877.3"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 881.1 | EMA21 880.3"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 0.78 (prev 0.57)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 32.9 + DI & RSI 67.1",
+          "passed": true,
+          "detail": "ADX 32.9 | +DI 22.4 / -DI 8.2 | RSI 67.1"
+        },
+        {
+          "label": "Vol Spike (2.02x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 2.02x | ClosePos 76% | SL1/SL2 3/5"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 3 pts | SL2: 5 pts | T1/T2: 73/90 pts"
+      ],
+      "t1HitAt": 1797585000000,
+      "trailingSl": 13.25,
+      "closedAt": 1797585000000,
+      "exitCandleTime": 1797585000,
+      "exitCandlePrice": 881.6
+    },
+    {
+      "id": "IND1-HDFCBANK-1797578700-07a020",
+      "date": "18/12/2026",
+      "time": "12:55:00 PM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797578700000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "HDFCBANK",
+      "scriptName": "HDFCBANK",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "SL Hit • Closed",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 880,
+      "strikeLabel": "880 CE",
+      "lotSize": 650,
+      "pinned": false,
+      "entry": 12.2,
+      "liveRate": 11.3,
+      "pnl": -585,
+      "target1": 13.3,
+      "target2": 14.05,
+      "sl": 11.3,
+      "initialSl": 11.3,
+      "t1Hit": false,
+      "result": "SL Hit",
+      "chancePct": 92,
+      "underlyingEntryPrice": 880.1,
+      "underlyingLivePrice": 880.1,
+      "entryCandleTime": 1797578700,
+      "entryCandlePrice": 880.1,
+      "optionAtr": 1.3,
+      "optionVwapAtEntry": 875.1,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 880.1 vs VWAP 875.1"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 878.4 | EMA21 877.3"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 1.88 (prev 1.63)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 30.6 + DI & RSI 73.1",
+          "passed": true,
+          "detail": "ADX 30.6 | +DI 27.8 / -DI 8.5 | RSI 73.1"
+        },
+        {
+          "label": "Vol Spike (3.02x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 3.02x | ClosePos 81% | SL1/SL2 3/5"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 3 pts | SL2: 5 pts | T1/T2: 73/90 pts"
+      ],
+      "closedAt": 1797579000000,
+      "exitCandleTime": 1797579000,
+      "exitCandlePrice": 879.65
+    },
+    {
+      "id": "IND1-KOTAKBANK-1797578700-07161b",
+      "date": "18/12/2026",
+      "time": "12:55:00 PM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797578700000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "KOTAKBANK",
+      "scriptName": "KOTAKBANK",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 530,
+      "strikeLabel": "530 CE",
+      "lotSize": 2000,
+      "pinned": false,
+      "entry": 6.5,
+      "liveRate": 8.1,
+      "pnl": 3200,
+      "target1": 7.45,
+      "target2": 8.1,
+      "sl": 5.75,
+      "initialSl": 5.75,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 92,
+      "underlyingEntryPrice": 526.3,
+      "underlyingLivePrice": 526.3,
+      "entryCandleTime": 1797578700,
+      "entryCandlePrice": 526.3,
+      "optionAtr": 1.1,
+      "optionVwapAtEntry": 522.5,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 526.3 vs VWAP 522.5"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 524.1 | EMA21 523.1"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 1.27 (prev 0.65)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 37.6 + DI & RSI 72.3",
+          "passed": true,
+          "detail": "ADX 37.6 | +DI 37.6 / -DI 8.5 | RSI 72.3"
+        },
+        {
+          "label": "Vol Spike (1.71x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 1.71x | ClosePos 82% | SL1/SL2 3/5"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 3 pts | SL2: 5 pts | T1/T2: 74/91 pts"
+      ],
+      "t1HitAt": 1797579000000,
+      "trailingSl": 6.5,
+      "closedAt": 1797579000000,
+      "exitCandleTime": 1797579000,
+      "exitCandlePrice": 526.9
+    },
+    {
+      "id": "IND1-KOTAKBANK-1797570600-141a26",
+      "date": "18/12/2026",
+      "time": "10:40:00 AM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797570600000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "KOTAKBANK",
+      "scriptName": "KOTAKBANK",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 520,
+      "strikeLabel": "520 CE",
+      "lotSize": 2000,
+      "pinned": false,
+      "entry": 8.9,
+      "liveRate": 10.25,
+      "pnl": 2700,
+      "target1": 9.7,
+      "target2": 10.25,
+      "sl": 8.25,
+      "initialSl": 8.25,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 78,
+      "underlyingEntryPrice": 521.65,
+      "underlyingLivePrice": 521.65,
+      "entryCandleTime": 1797570600,
+      "entryCandlePrice": 521.65,
+      "optionAtr": 0.9,
+      "optionVwapAtEntry": 519.9,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 521.6 vs VWAP 519.9"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 520.9 | EMA21 520.1"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 1.86 (prev 1.64)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 22.7 + DI & RSI 64.7",
+          "passed": true,
+          "detail": "ADX 22.7 | +DI 21.7 / -DI 12.0 | RSI 64.7"
+        },
+        {
+          "label": "Vol Spike (1.39x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 1.39x | ClosePos 100% | SL1/SL2 2/4"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 2 pts | SL2: 4 pts | T1/T2: 70/88 pts"
+      ],
+      "t1HitAt": 1797570900000,
+      "trailingSl": 8.9,
+      "closedAt": 1797570900000,
+      "exitCandleTime": 1797570900,
+      "exitCandlePrice": 521.85
+    },
+    {
+      "id": "IND1-LT-1797569400-e68cf5",
+      "date": "18/12/2026",
+      "time": "10:20:00 AM",
+      "signalType": "Rahul's Ind 1",
+      "createdAt": 1797569400000,
+      "segment": "STOCK",
+      "callPut": "CE",
+      "scriptId": "LT",
+      "scriptName": "LT",
+      "expDate": "29DEC2026",
+      "expiryKind": "MONTHLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "29DEC2026 — AI DIGITAL તમામ 5 ગેટ પાસ",
+      "strikePrice": 4300,
+      "strikeLabel": "4300 CE",
+      "lotSize": 175,
+      "pinned": false,
+      "entry": 58.1,
+      "liveRate": 70.2,
+      "pnl": 2118,
+      "target1": 65.2,
+      "target2": 70.2,
+      "sl": 52.25,
+      "initialSl": 52.25,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 87,
+      "underlyingEntryPrice": 4306.9,
+      "underlyingLivePrice": 4306.9,
+      "entryCandleTime": 1797569400,
+      "entryCandlePrice": 4306.9,
+      "optionAtr": 8.4,
+      "optionVwapAtEntry": 4297.1,
+      "checklist": [
+        {
+          "label": "Session VWAP (Close > VWAP)",
+          "labelGu": "સેશન VWAP (ઉપર)",
+          "passed": true,
+          "detail": "Close 4306.9 vs VWAP 4297.1"
+        },
+        {
+          "label": "EMA 9/21 Slope (9 > 21 Rising)",
+          "labelGu": "EMA 9/21 ક્રોસ અને સ્લોપ",
+          "passed": true,
+          "detail": "EMA9 4300.5 | EMA21 4296.3"
+        },
+        {
+          "label": "TTM Squeeze Release + LinReg Momentum",
+          "labelGu": "TTM Squeeze બ્રેકઆઉટ રિલીઝ",
+          "passed": true,
+          "detail": "Mom 0.81 (prev -0.18)"
+        },
+        {
+          "label": "ADX(14)>22 Rising + DI & RSI(14)",
+          "labelGu": "ADX 53.6 + DI & RSI 61.5",
+          "passed": true,
+          "detail": "ADX 53.6 | +DI 30.8 / -DI 6.9 | RSI 61.5"
+        },
+        {
+          "label": "Vol Spike (1.39x) + 5-Bar Breakout + Candle Quality",
+          "labelGu": "વોલ્યુમ સ્પાઇક + 5-કેન્ડલ બ્રેકઆઉટ",
+          "passed": true,
+          "detail": "Vol 1.39x | ClosePos 91% | SL1/SL2 13/19"
+        }
+      ],
+      "reasons": [
+        "AI DIGITAL Strategy (Closed Bar Zero-Repaint)",
+        "SL1: 13 pts | SL2: 19 pts | T1/T2: 75/92 pts"
+      ],
+      "t1HitAt": 1797569700000,
+      "trailingSl": 58.1,
+      "closedAt": 1797569700000,
+      "exitCandleTime": 1797569700,
+      "exitCandlePrice": 4309.5
+    },
+    {
+      "id": "SIG-NIFTY50-5c5832eb",
+      "date": "18/12/2026",
+      "time": "11:45:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797574500000,
+      "segment": "INDEX",
+      "callPut": "CE",
+      "scriptId": "NIFTY50",
+      "scriptName": "NIFTY50",
+      "expDate": "22DEC2026",
+      "expiryKind": "WEEKLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "SL Hit • Closed",
+      "suggestionDetailGu": "22DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 25750,
+      "strikeLabel": "25750 CE",
+      "lotSize": 65,
+      "pinned": false,
+      "entry": 142.1,
+      "liveRate": 132.1,
+      "pnl": -650,
+      "target1": 157.1,
+      "target2": 167.1,
+      "sl": 132.1,
+      "initialSl": 132.1,
+      "t1Hit": false,
+      "result": "SL Hit",
+      "chancePct": 97,
+      "underlyingEntryPrice": 25773.45,
+      "underlyingLivePrice": 25708.55,
+      "entryCandleTime": 1797574500,
+      "entryCandlePrice": 25773.45,
+      "optionAtr": 10,
+      "optionVwapAtEntry": 124.4,
+      "checklist": [
+        {
+          "label": "Trend (Session VWAP + CPR TC)",
+          "labelGu": "ટ્રેન્ડ (Session VWAP અને CPR TC ઉપર)",
+          "passed": true,
+          "detail": "25773.5 vs Session VWAP 25677.8 / CPR 25630.9"
+        },
+        {
+          "label": "Momentum (ADX>22 & RSI >60)",
+          "labelGu": "મોમેન્ટમ (ADX 41.1 & RSI 68.3)",
+          "passed": true,
+          "detail": "ADX 41.1 | RSI 68.3"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹142.1 vs VWAP ₹124.4"
+        },
+        {
+          "label": "Room to Move (CPR / PDH-PDL / Round Level)",
+          "labelGu": "જગ્યા (CPR / PDH-PDL / 500 રાઉન્ડ લેવલ)",
+          "passed": true,
+          "detail": "Next Round 26000 (227 pts away)"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 10.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [
+        "Breadth: 0/4 Bullish"
+      ],
+      "closedAt": 1797574800000,
+      "exitCandleTime": 1797574800,
+      "exitCandlePrice": 25708.55
+    },
+    {
+      "id": "SIG-NIFTY50-7b18dd50",
+      "date": "18/12/2026",
+      "time": "11:35:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797573900000,
+      "segment": "INDEX",
+      "callPut": "CE",
+      "scriptId": "NIFTY50",
+      "scriptName": "NIFTY50",
+      "expDate": "22DEC2026",
+      "expiryKind": "WEEKLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "22DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 25750,
+      "strikeLabel": "25750 CE",
+      "lotSize": 65,
+      "pinned": false,
+      "entry": 142.1,
+      "liveRate": 167.1,
+      "pnl": 1625,
+      "target1": 157.1,
+      "target2": 167.1,
+      "sl": 132.1,
+      "initialSl": 132.1,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 97,
+      "underlyingEntryPrice": 25762.85,
+      "underlyingLivePrice": 25765.75,
+      "entryCandleTime": 1797573900,
+      "entryCandlePrice": 25762.85,
+      "optionAtr": 10,
+      "optionVwapAtEntry": 129.1,
+      "checklist": [
+        {
+          "label": "Trend (Session VWAP + CPR TC)",
+          "labelGu": "ટ્રેન્ડ (Session VWAP અને CPR TC ઉપર)",
+          "passed": true,
+          "detail": "25762.8 vs Session VWAP 25671.3 / CPR 25630.9"
+        },
+        {
+          "label": "Momentum (ADX>22 & RSI >60)",
+          "labelGu": "મોમેન્ટમ (ADX 39.4 & RSI 66.4)",
+          "passed": true,
+          "detail": "ADX 39.4 | RSI 66.4"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹142.1 vs VWAP ₹129.1"
+        },
+        {
+          "label": "Room to Move (CPR / PDH-PDL / Round Level)",
+          "labelGu": "જગ્યા (CPR / PDH-PDL / 500 રાઉન્ડ લેવલ)",
+          "passed": true,
+          "detail": "Next Round 26000 (237 pts away)"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 10.0)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [
+        "Breadth: 0/4 Bullish"
+      ],
+      "t1HitAt": 1797574200000,
+      "trailingSl": 142.1,
+      "closedAt": 1797574200000,
+      "exitCandleTime": 1797574200,
+      "exitCandlePrice": 25765.75
+    },
+    {
+      "id": "SIG-SENSEX-774100da",
+      "date": "18/12/2026",
+      "time": "11:45:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797574500000,
+      "segment": "INDEX",
+      "callPut": "CE",
+      "scriptId": "SENSEX",
+      "scriptName": "SENSEX",
+      "expDate": "24DEC2026",
+      "expiryKind": "WEEKLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "24DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 83900,
+      "strikeLabel": "83900 CE",
+      "lotSize": 20,
+      "pinned": false,
+      "entry": 582.15,
+      "liveRate": 633.65,
+      "pnl": 1030,
+      "target1": 613.05,
+      "target2": 633.65,
+      "sl": 561.55,
+      "initialSl": 561.55,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 97,
+      "underlyingEntryPrice": 83929.16,
+      "underlyingLivePrice": 83688.43,
+      "entryCandleTime": 1797574500,
+      "entryCandlePrice": 83929.16,
+      "optionAtr": 20.6,
+      "optionVwapAtEntry": 546.6,
+      "checklist": [
+        {
+          "label": "Trend (20 SMA (Spot VWAP Alt) + CPR TC)",
+          "labelGu": "ટ્રેન્ડ (20 SMA (Spot VWAP Alt) અને CPR TC ઉપર)",
+          "passed": true,
+          "detail": "83929.2 vs 20 SMA (Spot VWAP Alt) 83722.1 / CPR 83453.4"
+        },
+        {
+          "label": "Momentum (ADX>22 & RSI >60)",
+          "labelGu": "મોમેન્ટમ (ADX 38.5 & RSI 69.1)",
+          "passed": true,
+          "detail": "ADX 38.5 | RSI 69.1"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹582.1 vs VWAP ₹546.6"
+        },
+        {
+          "label": "Room to Move (CPR / PDH-PDL / Round Level)",
+          "labelGu": "જગ્યા (CPR / PDH-PDL / 500 રાઉન્ડ લેવલ)",
+          "passed": true,
+          "detail": "Next Round 84000 (71 pts away)"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 20.6)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797574800000,
+      "trailingSl": 582.15,
+      "closedAt": 1797574800000,
+      "exitCandleTime": 1797574800,
+      "exitCandlePrice": 83688.43
+    },
+    {
+      "id": "SIG-SENSEX-d6b91acb",
+      "date": "18/12/2026",
+      "time": "11:35:00 AM",
+      "signalType": "Rahul's Ind 2",
+      "createdAt": 1797573900000,
+      "segment": "INDEX",
+      "callPut": "CE",
+      "scriptId": "SENSEX",
+      "scriptName": "SENSEX",
+      "expDate": "24DEC2026",
+      "expiryKind": "WEEKLY",
+      "isTodayExpiry": false,
+      "isNextMonthRoll": false,
+      "suggestion": "Tgt-2 Achieved • Full Profit Booked",
+      "suggestionDetailGu": "24DEC2026 — તમામ ઇન્ડીકેટર્સ 100% સંમત છે",
+      "strikePrice": 83900,
+      "strikeLabel": "83900 CE",
+      "lotSize": 20,
+      "pinned": false,
+      "entry": 582.15,
+      "liveRate": 626,
+      "pnl": 877,
+      "target1": 608.45,
+      "target2": 626,
+      "sl": 564.6,
+      "initialSl": 564.6,
+      "t1Hit": true,
+      "result": "Tgt -2 Achieve",
+      "chancePct": 97,
+      "underlyingEntryPrice": 83879.12,
+      "underlyingLivePrice": 83888.7,
+      "entryCandleTime": 1797573900,
+      "entryCandlePrice": 83879.12,
+      "optionAtr": 17.5,
+      "optionVwapAtEntry": 562.6,
+      "checklist": [
+        {
+          "label": "Trend (20 SMA (Spot VWAP Alt) + CPR TC)",
+          "labelGu": "ટ્રેન્ડ (20 SMA (Spot VWAP Alt) અને CPR TC ઉપર)",
+          "passed": true,
+          "detail": "83879.1 vs 20 SMA (Spot VWAP Alt) 83678.3 / CPR 83453.4"
+        },
+        {
+          "label": "Momentum (ADX>22 & RSI >60)",
+          "labelGu": "મોમેન્ટમ (ADX 36.1 & RSI 66.5)",
+          "passed": true,
+          "detail": "ADX 36.1 | RSI 66.5"
+        },
+        {
+          "label": "Option Chart > Option VWAP",
+          "labelGu": "ઓપ્શન પ્રીમિયમ તેના VWAP ની ઉપર",
+          "passed": true,
+          "detail": "Opt ₹582.1 vs VWAP ₹562.6"
+        },
+        {
+          "label": "Room to Move (CPR / PDH-PDL / Round Level)",
+          "labelGu": "જગ્યા (CPR / PDH-PDL / 500 રાઉન્ડ લેવલ)",
+          "passed": true,
+          "detail": "Next Round 84000 (121 pts away)"
+        },
+        {
+          "label": "Risk-Reward ≥ 1:1.5 (ATR 17.5)",
+          "labelGu": "રિસ્ક-રિવોર્ડ ≥ 1:1.5",
+          "passed": true,
+          "detail": "SL 1x ATR | T1 1.5x | T2 2.5x"
+        }
+      ],
+      "reasons": [],
+      "t1HitAt": 1797574200000,
+      "trailingSl": 582.15,
+      "closedAt": 1797574200000,
+      "exitCandleTime": 1797574200,
+      "exitCandlePrice": 83888.7
+    }
+  ],
+  "dailyArchive": {},
+  "massages": []
+}

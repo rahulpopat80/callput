@@ -1,0 +1,283 @@
+{
+  "indices": {
+    "superTrendLength": 7,
+    "superTrendFactor": 2,
+    "emaFast": 9,
+    "emaSlow": 21,
+    "adxLength": 14,
+    "adxThreshold": 22,
+    "adxMustRise": true,
+    "atrLength": 14,
+    "rsiLength": 14,
+    "rsiCeMin": 60,
+    "rsiPeMax": 40,
+    "enableOptionVwapFilter": true,
+    "enableHeavyweightBreadthFilter": true,
+    "enableRoundNumberCheck": true,
+    "roundNumberStep": 500,
+    "enableFirst3CandleRetestGuard": true,
+    "sensexUse20SmaFallback": true,
+    "slAtrMultiplier": 1,
+    "tgt1AtrMultiplier": 1.5,
+    "tgt2AtrMultiplier": 2.5
+  },
+  "mcx": {
+    "superTrendLength": 7,
+    "goldFactor": 2,
+    "silverFactor": 2.5,
+    "emaFast": 9,
+    "emaSlow": 21,
+    "adxLength": 14,
+    "adxThreshold": 22,
+    "atrLength": 14,
+    "rsiLength": 14,
+    "rsiCeMin": 60,
+    "rsiPeMax": 40,
+    "enableOptionVwapFilter": true,
+    "primeHoursStart": "17:30",
+    "primeHoursEnd": "22:30",
+    "usDataAlertTimes": [
+      "18:00",
+      "19:00",
+      "20:30"
+    ],
+    "usDataBlockMinutesBefore": 5,
+    "slAtrMultiplier": 1,
+    "tgt1AtrMultiplier": 1.5,
+    "tgt2AtrMultiplier": 2.5
+  },
+  "stocks": {
+    "orbStart": "09:15",
+    "orbEnd": "09:30",
+    "volumeSmaLength": 20,
+    "minRvol": 2,
+    "emaFast": 9,
+    "emaSlow": 21,
+    "adxLength": 14,
+    "adxThreshold": 22,
+    "atrLength": 14,
+    "rsiLength": 14,
+    "rsiCeMin": 60,
+    "rsiPeMax": 40,
+    "requirePdhPdlBreakout": true,
+    "enableOptionVwapFilter": true,
+    "strikeSelection": "ATM",
+    "minMovePct": 2,
+    "minDailyAtrPct": 2.5,
+    "expiryRollDaysBefore": 3,
+    "slAtrMultiplier": 1,
+    "tgt1AtrMultiplier": 1.5,
+    "tgt2AtrMultiplier": 2.5
+  },
+  "execution": {
+    "tickIntervalMs": 200,
+    "onTarget1Behavior": "TRAIL_TO_TGT2",
+    "contractOverRetentionDays": 10,
+    "feedMode": "LIVE_HYBRID",
+    "soundEnabled": true,
+    "minChanceThreshold": 65
+  },
+  "scripts": [
+    {
+      "id": "SENSEX",
+      "displayName": "SENSEX",
+      "yahooSymbol": "^BSESN",
+      "segment": "INDEX",
+      "lotSize": 20,
+      "strikeStep": 100,
+      "expiryType": "WEEKLY",
+      "expiryWeekday": 2,
+      "use20SmaFallback": true,
+      "roundNumberStep": 500,
+      "enabled": true,
+      "isTopIndex": true,
+      "decimals": 2
+    },
+    {
+      "id": "NIFTY50",
+      "displayName": "NIFTY50",
+      "yahooSymbol": "^NSEI",
+      "segment": "INDEX",
+      "lotSize": 75,
+      "strikeStep": 50,
+      "expiryType": "WEEKLY",
+      "expiryWeekday": 4,
+      "roundNumberStep": 500,
+      "enabled": true,
+      "isTopIndex": true,
+      "decimals": 2
+    },
+    {
+      "id": "BANKNIFTY",
+      "displayName": "BANK NIFTY",
+      "yahooSymbol": "^NSEBANK",
+      "segment": "INDEX",
+      "lotSize": 30,
+      "strikeStep": 100,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "roundNumberStep": 500,
+      "enabled": true,
+      "isTopIndex": true,
+      "decimals": 2
+    },
+    {
+      "id": "GOLDM",
+      "displayName": "GOLD MINI",
+      "yahooSymbol": "GC=F",
+      "segment": "MCX",
+      "lotSize": 10,
+      "strikeStep": 100,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 5,
+      "superTrendLengthOverride": 7,
+      "superTrendFactorOverride": 2,
+      "enabled": true,
+      "isTopIndex": true,
+      "decimals": 0
+    },
+    {
+      "id": "SILVERM",
+      "displayName": "SILVER MINI",
+      "yahooSymbol": "SI=F",
+      "segment": "MCX",
+      "lotSize": 5,
+      "strikeStep": 250,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 5,
+      "superTrendLengthOverride": 7,
+      "superTrendFactorOverride": 2.5,
+      "enabled": true,
+      "isTopIndex": true,
+      "decimals": 0
+    },
+    {
+      "id": "RELIANCE",
+      "displayName": "RELIANCE",
+      "yahooSymbol": "RELIANCE.NS",
+      "segment": "STOCK",
+      "lotSize": 500,
+      "strikeStep": 20,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "isHeavyweightFor": [
+        "NIFTY50"
+      ],
+      "decimals": 2
+    },
+    {
+      "id": "HDFCBANK",
+      "displayName": "HDFCBANK",
+      "yahooSymbol": "HDFCBANK.NS",
+      "segment": "STOCK",
+      "lotSize": 550,
+      "strikeStep": 20,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "isHeavyweightFor": [
+        "NIFTY50",
+        "BANKNIFTY"
+      ],
+      "decimals": 2
+    },
+    {
+      "id": "ICICIBANK",
+      "displayName": "ICICIBANK",
+      "yahooSymbol": "ICICIBANK.NS",
+      "segment": "STOCK",
+      "lotSize": 700,
+      "strikeStep": 20,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "isHeavyweightFor": [
+        "NIFTY50",
+        "BANKNIFTY"
+      ],
+      "decimals": 2
+    },
+    {
+      "id": "INFY",
+      "displayName": "INFY",
+      "yahooSymbol": "INFY.NS",
+      "segment": "STOCK",
+      "lotSize": 400,
+      "strikeStep": 20,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "isHeavyweightFor": [
+        "NIFTY50"
+      ],
+      "decimals": 2
+    },
+    {
+      "id": "SBIN",
+      "displayName": "SBIN",
+      "yahooSymbol": "SBIN.NS",
+      "segment": "STOCK",
+      "lotSize": 750,
+      "strikeStep": 10,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "isHeavyweightFor": [
+        "BANKNIFTY"
+      ],
+      "decimals": 2
+    },
+    {
+      "id": "KOTAKBANK",
+      "displayName": "KOTAKBANK",
+      "yahooSymbol": "KOTAKBANK.NS",
+      "segment": "STOCK",
+      "lotSize": 400,
+      "strikeStep": 10,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "isHeavyweightFor": [
+        "BANKNIFTY"
+      ],
+      "decimals": 2
+    },
+    {
+      "id": "LT",
+      "displayName": "LT",
+      "yahooSymbol": "LT.NS",
+      "segment": "STOCK",
+      "lotSize": 150,
+      "strikeStep": 50,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "decimals": 2
+    },
+    {
+      "id": "TRENT",
+      "displayName": "TRENT",
+      "yahooSymbol": "TRENT.NS",
+      "segment": "STOCK",
+      "lotSize": 100,
+      "strikeStep": 50,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "decimals": 2
+    },
+    {
+      "id": "HCLTECH",
+      "displayName": "HCLTECH",
+      "yahooSymbol": "HCLTECH.NS",
+      "segment": "STOCK",
+      "lotSize": 350,
+      "strikeStep": 20,
+      "expiryType": "MONTHLY",
+      "expiryWeekday": 4,
+      "enabled": true,
+      "decimals": 2
+    }
+  ]
+}
