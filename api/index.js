@@ -3579,6 +3579,130 @@ async function sendPushToAll(payload) {
 // server/signalEngine.ts
 import crypto4 from "node:crypto";
 
+// shared/tgtPoints.ts
+var MIN_IND2_TGT_POINTS = 30;
+function roundPts(val, segment) {
+  if (!Number.isFinite(val)) return 0;
+  return segment === "MCX" ? Math.round(val) : Math.round(val * 10) / 10;
+}
+function formatPts(val, segment) {
+  const rounded = roundPts(val, segment);
+  const abs = segment === "MCX" ? String(Math.round(Math.abs(rounded))) : Math.abs(rounded).toFixed(1).replace(/\.0$/, "");
+  if (rounded > 0) return `+${abs}`;
+  if (rounded < 0) return `-${abs}`;
+  return "0";
+}
+function estimateTgtPoints(sig) {
+  const segment = sig.segment;
+  const entry = Number(sig.entry) || 0;
+  const live = Number(sig.liveRate) || entry;
+  const t1Pts = roundPts(Math.max(0, (Number(sig.target1) || entry) - entry), segment);
+  const t2Pts = roundPts(Math.max(t1Pts, (Number(sig.target2) || entry) - entry), segment);
+  const riskPts = roundPts(
+    Math.max(segment === "MCX" ? 1 : 0.5, entry - (Number(sig.sl) || entry)),
+    segment
+  );
+  const rrRatio = riskPts > 0 ? Math.round(t2Pts / riskPts * 10) / 10 : 0;
+  const rrLabel = `1:${rrRatio.toFixed(1)}`;
+  const atr = Math.max(0, Number(sig.optionAtr) || 0);
+  const chance = Math.min(100, Math.max(0, Number(sig.chancePct) || 50));
+  const currentMove = live - entry;
+  const suggestionText = (sig.suggestion || "").toLowerCase();
+  const checklist = Array.isArray(sig.checklist) ? sig.checklist : [];
+  const passRatio = checklist.length > 0 ? checklist.filter((c) => c.passed).length / checklist.length : chance / 100;
+  let expectedRaw;
+  let driver;
+  let confidence;
+  const isExit = suggestionText.includes("exit") || suggestionText.includes("reversed");
+  const isStrongMom = suggestionText.includes("strong momentum") || suggestionText.includes("increase target");
+  const isNearRound = suggestionText.includes("round level") || suggestionText.includes("decrease target");
+  const isPullback = suggestionText.includes("pullback") || suggestionText.includes("tighten");
+  const isSlHit = sig.result === "SL Hit";
+  const isT2Hit = sig.result === "Tgt -2 Achieve";
+  if (isSlHit) {
+    expectedRaw = 0;
+    confidence = "Exit";
+    driver = "SL Hit";
+  } else if (isT2Hit) {
+    expectedRaw = t2Pts;
+    confidence = "High";
+    driver = "T2 Done";
+  } else if (isExit && !sig.t1Hit) {
+    expectedRaw = Math.max(0, currentMove);
+    confidence = "Exit";
+    driver = "Reversal Exit";
+  } else if (sig.t1Hit) {
+    const t1ToT2 = Math.max(0, t2Pts - t1Pts);
+    const weight = Math.min(1, Math.max(0.45, 0.4 + chance / 100 * 0.45 + passRatio * 0.15));
+    expectedRaw = t1Pts + t1ToT2 * weight;
+    if (isStrongMom) {
+      expectedRaw += atr > 0 ? atr * 0.4 : t1ToT2 * 0.2;
+      driver = "T1+Mom";
+    } else if (isNearRound) {
+      expectedRaw = Math.max(t1Pts, expectedRaw * 0.9);
+      driver = "T1+Res";
+    } else {
+      driver = "T1\u2192T2";
+    }
+    confidence = chance >= 75 ? "High" : "Mod";
+  } else {
+    const blend = Math.min(1, Math.max(0, (chance - 52) / 48 * 0.72 + passRatio * 0.28));
+    expectedRaw = t1Pts * 0.65 + (t2Pts - t1Pts * 0.65) * blend;
+    if (isStrongMom) {
+      const m = suggestionText.match(/\+(\d+(?:\.\d+)?)\s*pts/);
+      const extra = m ? Number(m[1]) * 0.5 : atr * 0.35;
+      expectedRaw = Math.min(t2Pts + extra, Math.max(expectedRaw, t1Pts) + extra);
+      driver = "Momentum";
+    } else if (isNearRound) {
+      expectedRaw = Math.min(expectedRaw, t1Pts * 0.88);
+      driver = "Round Res";
+    } else if (isPullback) {
+      expectedRaw = Math.min(expectedRaw, t1Pts * 0.72);
+      driver = "Pullback";
+    } else if (sig.signalType === "Rahul's Ind 1") {
+      driver = "Squeeze";
+    } else {
+      driver = "Trend RR";
+    }
+    if (sig.isTodayExpiry) {
+      if (currentMove > 0 && chance >= 78) {
+        expectedRaw *= 1.08;
+        driver = `${driver}\u2022Exp`;
+      } else if (currentMove <= 0) {
+        expectedRaw *= 0.86;
+        driver = `${driver}\u2022\u03B8`;
+      }
+    }
+    if (chance >= 78 && !isPullback && !isNearRound) {
+      confidence = "High";
+    } else if (chance >= 62 && !isPullback) {
+      confidence = "Mod";
+    } else {
+      confidence = "Low";
+    }
+  }
+  const expectedPts = roundPts(Math.max(0, expectedRaw), segment);
+  const remainingPts = roundPts(entry + expectedPts - live, segment);
+  const atrText = atr > 0 ? ` \u2022 ATR ${roundPts(atr, segment)}` : "";
+  const logicSummary = `Est. ${formatPts(expectedPts, segment)} pts (${driver}) | T1 ${formatPts(t1Pts, segment)} / T2 ${formatPts(t2Pts, segment)} | Risk ${roundPts(riskPts, segment)} | R:R ${rrLabel} | Conv ${chance}% (${Math.round(passRatio * 100)}% checks)${atrText}`;
+  return {
+    expectedPts,
+    t1Pts,
+    t2Pts,
+    riskPts,
+    remainingPts,
+    rrRatio,
+    rrLabel,
+    confidence,
+    driver,
+    logicSummary
+  };
+}
+function meetsMinProfitPotential(sig, minPts = MIN_IND2_TGT_POINTS) {
+  const est = estimateTgtPoints(sig);
+  return est.expectedPts >= minPts && est.t2Pts >= minPts;
+}
+
 // server/aiDigitalEngine.ts
 import crypto3 from "node:crypto";
 function precomputeAiDigital(bars, settings) {
@@ -4226,11 +4350,12 @@ var SignalEngine = class {
           this.store.openSignals.unshift(sig2);
           this.recordMassageFromSignal("NEW_SIGNAL", sig2, nowMs, true);
           saveStore(this.store);
+          const sig2Est = estimateTgtPoints(sig2);
           this.emitEvent({
             type: "NEW_SIGNAL",
             signal: sig2,
             alertTitle: `[Rahul's Ind 2] ${sig2.callPut} \u2022 ${sig2.scriptName} (${sig2.strikeLabel})`,
-            alertMessage: `Entry \u20B9${sig2.entry} | T1 \u20B9${sig2.target1} | T2 \u20B9${sig2.target2} | SL \u20B9${sig2.sl} | Chance ${sig2.chancePct}%`
+            alertMessage: `Entry \u20B9${sig2.entry} | TGT Pts +${sig2Est.expectedPts} | T1 \u20B9${sig2.target1} | T2 \u20B9${sig2.target2} | SL \u20B9${sig2.sl} | Chance ${sig2.chancePct}%`
           });
           if (!firstCreated) firstCreated = sig2;
         } else if (!dup2) {
@@ -4522,6 +4647,17 @@ var SignalEngine = class {
       checklist,
       reasons
     };
+    const tgtEst = estimateTgtPoints(sig);
+    const hasMinProfit = meetsMinProfitPotential(sig, MIN_IND2_TGT_POINTS);
+    checklist.push({
+      label: `Min Profit Potential \u2265 ${MIN_IND2_TGT_POINTS} pts (Est. +${tgtEst.expectedPts})`,
+      labelGu: `\u0A93\u0A9B\u0ABE\u0AAE\u0ABE\u0A82 \u0A93\u0A9B\u0ACB ${MIN_IND2_TGT_POINTS} \u0AAA\u0ACB\u0A87\u0AA8\u0ACD\u0A9F \u0AAA\u0ACD\u0AB0\u0ACB\u0AAB\u0ABF\u0A9F (\u0A85\u0A82\u0AA6\u0ABE\u0A9C +${tgtEst.expectedPts})`,
+      passed: hasMinProfit,
+      detail: `TGT Pts +${tgtEst.expectedPts} | T1 +${tgtEst.t1Pts} | T2 +${tgtEst.t2Pts}`
+    });
+    if (!hasMinProfit) {
+      return null;
+    }
     return sig;
   }
   tickOpenSignals(nowMs = Date.now()) {

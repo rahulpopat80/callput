@@ -21,6 +21,11 @@ import {
   sortTipsSignals,
 } from '../shared/tipsRules.ts';
 import {
+  MIN_IND2_TGT_POINTS,
+  estimateTgtPoints,
+  meetsMinProfitPotential,
+} from '../shared/tgtPoints.ts';
+import {
   analyzeScriptIndicators,
   computeExpiryForScript,
   getIstParts,
@@ -485,11 +490,12 @@ export class SignalEngine {
           this.recordMassageFromSignal('NEW_SIGNAL', sig2, nowMs, true);
           saveStore(this.store);
 
+          const sig2Est = estimateTgtPoints(sig2);
           this.emitEvent({
             type: 'NEW_SIGNAL',
             signal: sig2,
             alertTitle: `[Rahul's Ind 2] ${sig2.callPut} • ${sig2.scriptName} (${sig2.strikeLabel})`,
-            alertMessage: `Entry ₹${sig2.entry} | T1 ₹${sig2.target1} | T2 ₹${sig2.target2} | SL ₹${sig2.sl} | Chance ${sig2.chancePct}%`,
+            alertMessage: `Entry ₹${sig2.entry} | TGT Pts +${sig2Est.expectedPts} | T1 ₹${sig2.target1} | T2 ₹${sig2.target2} | SL ₹${sig2.sl} | Chance ${sig2.chancePct}%`,
           });
           if (!firstCreated) firstCreated = sig2;
         } else if (!dup2) {
@@ -891,6 +897,20 @@ export class SignalEngine {
       checklist,
       reasons,
     };
+
+    // Strict Rahul's Ind 2 rule: only create suggestion box & Tips Tab entry when
+    // real logic-backed profit potential ("TGT Points") is at least 30 points.
+    const tgtEst = estimateTgtPoints(sig);
+    const hasMinProfit = meetsMinProfitPotential(sig, MIN_IND2_TGT_POINTS);
+    checklist.push({
+      label: `Min Profit Potential ≥ ${MIN_IND2_TGT_POINTS} pts (Est. +${tgtEst.expectedPts})`,
+      labelGu: `ઓછામાં ઓછો ${MIN_IND2_TGT_POINTS} પોઇન્ટ પ્રોફિટ (અંદાજ +${tgtEst.expectedPts})`,
+      passed: hasMinProfit,
+      detail: `TGT Pts +${tgtEst.expectedPts} | T1 +${tgtEst.t1Pts} | T2 +${tgtEst.t2Pts}`,
+    });
+    if (!hasMinProfit) {
+      return null;
+    }
 
     return sig;
   }

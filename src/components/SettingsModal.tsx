@@ -677,6 +677,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Keep in Tips Tab after Target-1 • Move to CONTRACT OVER only on Target-2 Achieve or SL Hit
                   </div>
                 </div>
+                <div className="classic-subtle flex flex-col gap-1 rounded-xl p-2.5">
+                  <span className="text-[11px] font-semibold text-gray-700 dark:text-slate-300">
+                    Rahul’s Ind 2 Min Profit Gate (Enforced)
+                  </span>
+                  <div className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1.5 text-xs font-bold text-cyan-700 dark:text-cyan-300">
+                    Minimum 30 TGT Points profit potential required to create a suggestion box or Tips Tab entry
+                  </div>
+                </div>
               </div>
 
               {toggleField(

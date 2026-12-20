@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateTgtPoints, formatTgtPointsValue } from './tgtPoints';
+import {
+  MIN_IND2_TGT_POINTS,
+  estimateTgtPoints,
+  formatTgtPointsValue,
+  meetsMinProfitPotential,
+} from './tgtPoints';
 import type { TradeSignal } from '../../shared/types';
 
 function makeSignal(overrides: Partial<TradeSignal> = {}): TradeSignal {
@@ -100,3 +105,45 @@ test('estimateTgtPoints formats MCX points as integers', () => {
   assert.equal(Number.isInteger(est.expectedPts), true);
   assert.match(formatTgtPointsValue(est.expectedPts, 'MCX'), /^\+\d+$/);
 });
+
+test('MIN_IND2_TGT_POINTS is 30 and meetsMinProfitPotential filters low-profit signals', () => {
+  assert.equal(MIN_IND2_TGT_POINTS, 30);
+
+  // Typical low-ATR NIFTY50 signal: T1 +15, T2 +25 -> rejected
+  const lowProfit = makeSignal({
+    entry: 120,
+    liveRate: 120,
+    target1: 135,
+    target2: 145,
+    sl: 110,
+    optionAtr: 10,
+    chancePct: 80,
+  });
+  assert.equal(meetsMinProfitPotential(lowProfit), false);
+
+  // Healthy-ATR signal: T1 +30, T2 +60 -> accepted
+  const strongProfit = makeSignal({
+    entry: 120,
+    liveRate: 120,
+    target1: 150,
+    target2: 180,
+    sl: 100,
+    optionAtr: 18,
+    chancePct: 85,
+  });
+  assert.equal(meetsMinProfitPotential(strongProfit), true);
+
+  // Boundary guard: even if expectedPts is nudged by momentum text, T2 < 30 must still reject
+  const sub30Target2 = makeSignal({
+    entry: 100,
+    liveRate: 105,
+    target1: 118,
+    target2: 128,
+    sl: 88,
+    optionAtr: 12,
+    chancePct: 90,
+    suggestion: 'Strong Momentum • Increase Target (+12 pts)',
+  });
+  assert.equal(meetsMinProfitPotential(sub30Target2), false);
+});
+
