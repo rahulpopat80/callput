@@ -124,8 +124,12 @@ export interface PersistedStore {
 }
 
 function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+  } catch {
+    // ignore read-only filesystem errors in serverless environments
   }
 }
 
@@ -165,10 +169,14 @@ export function loadSettings(): ModuleSettings {
 }
 
 export function saveSettings(settings: ModuleSettings): void {
-  ensureDataDir();
-  const tmp = `${CONFIG_PATH}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf-8');
-  fs.renameSync(tmp, CONFIG_PATH);
+  try {
+    ensureDataDir();
+    const tmp = `${CONFIG_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf-8');
+    fs.renameSync(tmp, CONFIG_PATH);
+  } catch {
+    // ignore persistence errors on ephemeral/read-only filesystems
+  }
 }
 
 export function loadStore(): PersistedStore {
@@ -240,10 +248,14 @@ export function purgeOldMassages(store: PersistedStore, nowMs = Date.now()): boo
 }
 
 export function saveStore(store: PersistedStore): void {
-  ensureDataDir();
-  const tmp = `${STORE_PATH}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf-8');
-  fs.renameSync(tmp, STORE_PATH);
+  try {
+    ensureDataDir();
+    const tmp = `${STORE_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf-8');
+    fs.renameSync(tmp, STORE_PATH);
+  } catch {
+    // ignore persistence errors on ephemeral/read-only filesystems
+  }
 }
 
 export function toSortKey(ddMmYyyy: string): string {
@@ -508,10 +520,14 @@ function loadLifetimeLedger(): LifetimeLedgerFile {
 }
 
 function saveLifetimeLedger(ledger: LifetimeLedgerFile): void {
-  ensureDataDir();
-  const tmp = `${LIFETIME_PATH}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(ledger, null, 2), 'utf-8');
-  fs.renameSync(tmp, LIFETIME_PATH);
+  try {
+    ensureDataDir();
+    const tmp = `${LIFETIME_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(ledger, null, 2), 'utf-8');
+    fs.renameSync(tmp, LIFETIME_PATH);
+  } catch {
+    // ignore persistence errors on ephemeral/read-only filesystems
+  }
 }
 
 export function recordClosedSignalInLifetime(sig: TradeSignal): boolean {

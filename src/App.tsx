@@ -346,7 +346,7 @@ export function App() {
           onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
         />
 
-        <main className="mx-auto min-w-0 flex-1 max-w-[1600px] space-y-4 px-3 py-4 sm:px-5">
+        <main className="mx-auto min-w-0 flex-1 max-w-[1600px] space-y-3 px-2.5 pb-20 pt-3 sm:space-y-4 sm:px-5 sm:py-4 lg:pb-4">
           {/* 1. Top 7 Live Index Cards in One Single Row */}
           <IndexTickerStrip
             tickers={snapshot.tickers}
@@ -398,7 +398,7 @@ export function App() {
 
           {/* Compact NSE F&O Watchlist Strip */}
           {stockTickers.length > 0 && (
-            <div className="classic-card flex items-center gap-2 overflow-x-auto rounded-xl px-3 py-2">
+            <div className="classic-card no-scrollbar flex items-center gap-2 overflow-x-auto rounded-xl px-3 py-2">
               <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">
                 <Activity className="h-3.5 w-3.5 text-emerald-500" />
                 NSE Stocks (5m ORB/RVOL):
@@ -442,12 +442,12 @@ export function App() {
                 : 'space-y-3'
             }
           >
-            <div className="classic-card flex flex-col justify-between gap-2.5 rounded-xl p-2.5 sm:flex-row sm:items-center">
-              <div className="flex flex-wrap items-center gap-1.5">
+            <div className="classic-card flex flex-col justify-between gap-2.5 rounded-xl p-2 sm:p-2.5 xl:flex-row xl:items-center">
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
                 <button
                   type="button"
                   onClick={() => setActiveTab('NOTIFICATION')}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-extrabold transition ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-3.5 ${
                     activeTab === 'NOTIFICATION'
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
                       : 'text-gray-600 hover:bg-gray-100 dark:text-slate-400 dark:hover:bg-[#1a2420] dark:hover:text-slate-200'
@@ -469,7 +469,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('CONTRACT_OVER')}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-extrabold transition ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-3.5 ${
                     activeTab === 'CONTRACT_OVER'
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
                       : 'text-gray-600 hover:bg-gray-100 dark:text-slate-400 dark:hover:bg-[#1a2420] dark:hover:text-slate-200'
@@ -491,7 +491,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('DAILY_POSITION')}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-extrabold transition ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-3.5 ${
                     activeTab === 'DAILY_POSITION'
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
                       : 'text-gray-600 hover:bg-gray-100 dark:text-slate-400 dark:hover:bg-[#1a2420] dark:hover:text-slate-200'
@@ -513,7 +513,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('MASSAGES')}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-extrabold transition ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-3.5 ${
                     activeTab === 'MASSAGES'
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
                       : 'text-gray-600 hover:bg-gray-100 dark:text-slate-400 dark:hover:bg-[#1a2420] dark:hover:text-slate-200'
@@ -533,16 +533,16 @@ export function App() {
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0">
                 {activeTab !== 'DAILY_POSITION' && (
                   <>
-                    <div className="inline-flex rounded-lg border border-gray-300 bg-gray-100 p-0.5 text-[11px] font-bold dark:border-[#222e2a] dark:bg-[#17201d]">
+                    <div className="inline-flex shrink-0 rounded-lg border border-gray-300 bg-gray-100 p-0.5 text-[11px] font-bold dark:border-[#222e2a] dark:bg-[#17201d]">
                       {(['ALL', "Rahul's Ind 1", "Rahul's Ind 2"] as const).map((tp) => (
                         <button
                           key={tp}
                           type="button"
                           onClick={() => setTypeFilter(tp)}
-                          className={`rounded-md px-2.5 py-1 whitespace-nowrap transition ${
+                          className={`rounded-md px-2 py-1 whitespace-nowrap transition sm:px-2.5 ${
                             typeFilter === tp
                               ? tp === "Rahul's Ind 1"
                                 ? 'bg-amber-400 text-slate-950 shadow-xs'
@@ -556,13 +556,13 @@ export function App() {
                         </button>
                       ))}
                     </div>
-                    <div className="inline-flex rounded-lg border border-gray-300 bg-gray-100 p-0.5 text-[11px] font-bold dark:border-[#222e2a] dark:bg-[#17201d]">
+                    <div className="inline-flex shrink-0 rounded-lg border border-gray-300 bg-gray-100 p-0.5 text-[11px] font-bold dark:border-[#222e2a] dark:bg-[#17201d]">
                       {(['ALL', 'INDEX', 'MCX', 'STOCK'] as const).map((seg) => (
                         <button
                           key={seg}
                           type="button"
                           onClick={() => setSegmentFilter(seg)}
-                          className={`rounded-md px-2.5 py-1 transition ${
+                          className={`rounded-md px-2 py-1 transition sm:px-2.5 ${
                             segmentFilter === seg
                               ? 'bg-white text-gray-900 shadow-xs dark:bg-emerald-500 dark:text-slate-950'
                               : 'text-gray-500 hover:text-gray-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -578,7 +578,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setTabsMaximized((prev) => !prev)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
                     tabsMaximized
                       ? 'border-red-400/70 bg-red-500/15 text-red-700 hover:bg-red-500/25 dark:text-red-300'
                       : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 dark:text-emerald-300'

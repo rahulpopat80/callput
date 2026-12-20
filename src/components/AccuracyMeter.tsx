@@ -87,8 +87,8 @@ const MiniGaugeCard: React.FC<{
       : 'bg-cyan-100 text-cyan-800 dark:bg-cyan-500/20 dark:text-cyan-300';
 
   return (
-    <div className="classic-subtle flex flex-col justify-between gap-2 rounded-xl p-2.5">
-      <div className="flex items-center justify-between gap-1">
+    <div className="classic-subtle flex min-w-0 flex-col justify-between gap-2 rounded-xl p-2 sm:p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-1">
         <span className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${badgeClass}`}>
           {title}
         </span>
@@ -206,12 +206,12 @@ export const AccuracyMeter: React.FC<AccuracyMeterProps> = ({
   return (
     <div className="classic-card flex flex-col justify-between gap-3 rounded-2xl p-4">
       {/* Top Pill Switcher modeled on Image-3 right-hand Create Order tabs */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex rounded-xl border border-gray-300 bg-gray-100 p-0.5 dark:border-[#222e2a] dark:bg-[#17201d]">
           <button
             type="button"
             onClick={() => setPanelTab('meter')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold transition sm:px-3 sm:text-xs ${
               panelTab === 'meter'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'text-gray-600 dark:text-slate-400'
@@ -222,7 +222,7 @@ export const AccuracyMeter: React.FC<AccuracyMeterProps> = ({
           <button
             type="button"
             onClick={() => setPanelTab('breadth')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+            className={`rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold transition sm:px-3 sm:text-xs ${
               panelTab === 'breadth'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'text-gray-600 dark:text-slate-400'
@@ -240,7 +240,7 @@ export const AccuracyMeter: React.FC<AccuracyMeterProps> = ({
       {panelTab === 'meter' ? (
         <div className="flex flex-1 flex-col justify-between gap-2.5">
           {/* Separate Accuracy Meters for Rahul's Ind 1 and Rahul's Ind 2 */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2 sm:gap-2.5">
             <MiniGaugeCard
               title="Rahul's Ind 1"
               subtitle="AI DIGITAL"

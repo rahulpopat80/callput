@@ -133,7 +133,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-8">
+    <div className="relative flex min-h-dvh flex-col items-center justify-center overflow-x-clip px-3.5 pb-8 pt-16 sm:px-4 sm:py-8">
       {/* Subtle Ambient Trading Grid Backdrop */}
       <div
         className="pointer-events-none fixed inset-0 -z-10"
@@ -199,20 +199,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </div>
 
           {/* Mode Tabs: Login | Change Password */}
-          <div className="mt-6 grid grid-cols-2 gap-1 rounded-xl border border-gray-300 bg-gray-100 p-1 dark:border-[#24322d] dark:bg-[#141c1a]">
+          <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl border border-gray-300 bg-gray-100 p-1 dark:border-[#24322d] dark:bg-[#141c1a] sm:mt-6">
             <button
               type="button"
               onClick={() => {
                 setMode('login');
                 setError(null);
               }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-extrabold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg py-2 text-[11px] font-extrabold transition sm:text-xs ${
                 mode === 'login'
                   ? 'bg-emerald-500 text-slate-950 shadow-xs'
                   : 'text-gray-600 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white'
               }`}
             >
-              <LogIn className="h-3.5 w-3.5" />
+              <LogIn className="h-3.5 w-3.5 shrink-0" />
               Sign In
             </button>
             <button
@@ -222,13 +222,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 setError(null);
                 setSuccessMsg(null);
               }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-extrabold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg py-2 text-[11px] font-extrabold transition sm:text-xs ${
                 mode === 'change'
                   ? 'bg-emerald-500 text-slate-950 shadow-xs'
                   : 'text-gray-600 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white'
               }`}
             >
-              <KeyRound className="h-3.5 w-3.5" />
+              <KeyRound className="h-3.5 w-3.5 shrink-0" />
               Change Password
             </button>
           </div>
@@ -260,7 +260,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     onChange={(e) => setLoginId(e.target.value)}
                     autoComplete="username"
                     placeholder="Enter Login ID"
-                    className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2.5 pl-9 pr-3 text-sm font-bold text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+                    className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2.5 pl-9 pr-3 text-base font-bold text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-sm"
                   />
                 </div>
               </div>
@@ -277,7 +277,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="current-password"
                     placeholder="Enter Password"
-                    className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2.5 pl-9 pr-10 text-sm font-bold text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+                    className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2.5 pl-9 pr-10 text-base font-bold text-gray-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-sm"
                   />
                   <button
                     type="button"
@@ -309,7 +309,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   type="text"
                   value={loginId}
                   onChange={(e) => setLoginId(e.target.value)}
-                  className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-sm font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+                  className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-base font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-sm"
                 />
               </div>
 
@@ -323,7 +323,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="Enter Current Password"
-                    className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2 pl-3 pr-10 text-sm font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+                    className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2 pl-3 pr-10 text-base font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-sm"
                   />
                   <button
                     type="button"
@@ -346,7 +346,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Minimum 4 characters"
-                    className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2 pl-3 pr-10 text-sm font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+                    className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2 pl-3 pr-10 text-base font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-sm"
                   />
                   <button
                     type="button"
@@ -368,7 +368,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter New Password"
-                  className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-sm font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+                  className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-base font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-sm"
                 />
               </div>
 

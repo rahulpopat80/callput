@@ -63,8 +63,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-      <div className="classic-card w-full max-w-sm overflow-hidden rounded-2xl border border-gray-300 shadow-2xl dark:border-[#283631]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 backdrop-blur-xs sm:p-4">
+      <div className="classic-card max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-gray-300 shadow-2xl dark:border-[#283631]">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <KeyRound className="h-4 w-4 text-emerald-500" />
@@ -104,7 +104,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 type={showPwd ? 'text' : 'password'}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2 pl-3 pr-9 text-xs font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+                className="w-full rounded-xl border border-gray-300 bg-gray-50 py-2 pl-3 pr-9 text-base font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-xs"
               />
               <button
                 type="button"
@@ -125,7 +125,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="Minimum 4 characters"
-              className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+              className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-base font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-xs"
             />
           </div>
 
@@ -137,7 +137,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
               type={showPwd ? 'text' : 'password'}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-xs font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white"
+              className="w-full rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 text-base font-bold text-gray-900 outline-none focus:border-emerald-500 dark:border-[#24322d] dark:bg-[#131a18] dark:text-white sm:text-xs"
             />
           </div>
 

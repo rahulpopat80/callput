@@ -160,15 +160,21 @@ export const IndexTickerStrip: React.FC<IndexTickerStripProps> = ({
 
   return (
     <section aria-label="Live Indices">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
-        {allSeven.map((q) => (
-          <TickerCard
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7">
+        {allSeven.map((q, idx) => (
+          <div
             key={q.id}
-            q={q}
-            isActive={q.id === activeTickerId}
-            onSelect={onSelectTicker}
-            onExpand={onExpandTicker}
-          />
+            className={
+              idx === allSeven.length - 1 ? 'col-span-2 sm:col-span-1' : 'min-w-0'
+            }
+          >
+            <TickerCard
+              q={q}
+              isActive={q.id === activeTickerId}
+              onSelect={onSelectTicker}
+              onExpand={onExpandTicker}
+            />
+          </div>
         ))}
       </div>
     </section>

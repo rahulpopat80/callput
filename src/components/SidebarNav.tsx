@@ -52,66 +52,131 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     </button>
   );
 
+  const mobileBtn = (
+    active: boolean,
+    label: string,
+    icon: React.ReactNode,
+    onClick: () => void
+  ) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-bold transition ${
+        active
+          ? 'text-emerald-600 dark:text-emerald-400'
+          : 'text-gray-500 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white'
+      }`}
+    >
+      <span
+        className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+          active ? 'bg-emerald-500/15 dark:bg-emerald-500/20' : ''
+        }`}
+      >
+        {icon}
+      </span>
+      <span className="leading-none">{label}</span>
+    </button>
+  );
+
   return (
-    <aside className="hidden w-16 shrink-0 flex-col items-center justify-between border-r border-gray-300 bg-white py-4 dark:border-[#1f2b27] dark:bg-[#101514] lg:flex">
-      <div className="flex flex-col items-center gap-3">
-        {navBtn(
+    <>
+      <aside className="hidden w-16 shrink-0 flex-col items-center justify-between border-r border-gray-300 bg-white py-4 dark:border-[#1f2b27] dark:bg-[#101514] lg:flex">
+        <div className="flex flex-col items-center gap-3">
+          {navBtn(
+            activeTab === 'NOTIFICATION',
+            'Dashboard & Tips Tab',
+            <LayoutDashboard className="h-5 w-5" />,
+            () => onSelectTab('NOTIFICATION')
+          )}
+          {navBtn(
+            activeTab === 'CONTRACT_OVER',
+            'CONTRACT OVER History',
+            <History className="h-5 w-5" />,
+            () => onSelectTab('CONTRACT_OVER')
+          )}
+          {navBtn(
+            activeTab === 'DAILY_POSITION',
+            'Daily Position Ledger',
+            <CalendarDays className="h-5 w-5" />,
+            () => onSelectTab('DAILY_POSITION')
+          )}
+          {navBtn(
+            activeTab === 'MASSAGES',
+            'Massages (1-Day Archive)',
+            <MessageSquare className="h-5 w-5" />,
+            () => onSelectTab('MASSAGES')
+          )}
+          <div className="my-1 h-px w-8 bg-gray-200 dark:bg-[#1f2b27]" />
+          {navBtn(
+            false,
+            'Open Full-Screen Chart',
+            <LineChart className="h-5 w-5" />,
+            onOpenFullChart
+          )}
+          {navBtn(
+            false,
+            'Indicator & Rules Settings',
+            <SlidersHorizontal className="h-5 w-5" />,
+            onOpenSettings
+          )}
+        </div>
+
+        <div className="flex flex-col items-center gap-3">
+          {navBtn(
+            false,
+            'Jump to Tips Tab',
+            <Bell className="h-5 w-5" />,
+            () => onSelectTab('NOTIFICATION')
+          )}
+          {navBtn(
+            false,
+            theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+            theme === 'dark' ? (
+              <Sun className="h-5 w-5 text-amber-400" />
+            ) : (
+              <Moon className="h-5 w-5" />
+            ),
+            onToggleTheme
+          )}
+        </div>
+      </aside>
+
+      {/* Mobile & Tablet Fixed Bottom Navigation Bar */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-gray-300 bg-white/95 px-1.5 pb-[max(env(safe-area-inset-bottom),6px)] pt-1 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur-md dark:border-[#1f2b27] dark:bg-[#101514]/95 lg:hidden"
+      >
+        {mobileBtn(
           activeTab === 'NOTIFICATION',
-          'Dashboard & Tips Tab',
-          <LayoutDashboard className="h-5 w-5" />,
+          'Tips',
+          <Bell className="h-4 w-4" />,
           () => onSelectTab('NOTIFICATION')
         )}
-        {navBtn(
+        {mobileBtn(
           activeTab === 'CONTRACT_OVER',
-          'CONTRACT OVER History',
-          <History className="h-5 w-5" />,
+          'Over',
+          <History className="h-4 w-4" />,
           () => onSelectTab('CONTRACT_OVER')
         )}
-        {navBtn(
+        {mobileBtn(
           activeTab === 'DAILY_POSITION',
-          'Daily Position Ledger',
-          <CalendarDays className="h-5 w-5" />,
+          'Daily',
+          <CalendarDays className="h-4 w-4" />,
           () => onSelectTab('DAILY_POSITION')
         )}
-        {navBtn(
+        {mobileBtn(
           activeTab === 'MASSAGES',
-          'Massages (1-Day Archive)',
-          <MessageSquare className="h-5 w-5" />,
+          'Msgs',
+          <MessageSquare className="h-4 w-4" />,
           () => onSelectTab('MASSAGES')
         )}
-        <div className="my-1 h-px w-8 bg-gray-200 dark:bg-[#1f2b27]" />
-        {navBtn(
+        {mobileBtn(
           false,
-          'Open Full-Screen Chart',
-          <LineChart className="h-5 w-5" />,
+          'Chart',
+          <LineChart className="h-4 w-4" />,
           onOpenFullChart
         )}
-        {navBtn(
-          false,
-          'Indicator & Rules Settings',
-          <SlidersHorizontal className="h-5 w-5" />,
-          onOpenSettings
-        )}
-      </div>
-
-      <div className="flex flex-col items-center gap-3">
-        {navBtn(
-          false,
-          'Jump to Tips Tab',
-          <Bell className="h-5 w-5" />,
-          () => onSelectTab('NOTIFICATION')
-        )}
-        {navBtn(
-          false,
-          theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-          theme === 'dark' ? (
-            <Sun className="h-5 w-5 text-amber-400" />
-          ) : (
-            <Moon className="h-5 w-5" />
-          ),
-          onToggleTheme
-        )}
-      </div>
-    </aside>
+      </nav>
+    </>
   );
 };

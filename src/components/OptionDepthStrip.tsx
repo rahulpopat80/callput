@@ -114,7 +114,7 @@ export const OptionDepthStrip: React.FC<OptionDepthStripProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 overflow-x-auto">
+        <div className="no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto pb-0.5">
           {availableScripts.map((sc) => (
             <button
               key={sc.id}
@@ -132,7 +132,7 @@ export const OptionDepthStrip: React.FC<OptionDepthStripProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-2.5 xl:grid-cols-4">
         <DepthCard
           title="CALL (CE) - ITM 5 સ્તર સરવાળો"
           badgeText="ATM થી નીચે"

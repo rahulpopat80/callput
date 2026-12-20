@@ -226,9 +226,9 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
         </div>
 
         {/* Two Right Stat Chips + Full Screen Expand */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="classic-subtle rounded-xl px-3 py-1.5 text-right">
-            <div className="font-mono-num text-xs font-bold text-gray-900 dark:text-white">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <div className="classic-subtle min-w-0 rounded-xl px-2.5 py-1.5 text-left sm:px-3 sm:text-right">
+            <div className="font-mono-num truncate text-[11px] font-bold text-gray-900 dark:text-white sm:text-xs">
               {pricePrefix}
               {formatNumber(ticker.dayHigh, decimals)} / {pricePrefix}
               {formatNumber(ticker.dayLow, decimals)}
@@ -238,11 +238,11 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
             </div>
           </div>
 
-          <div className="classic-subtle rounded-xl px-3 py-1.5 text-right">
-            <div className="font-mono-num text-xs font-bold text-gray-900 dark:text-white">
+          <div className="classic-subtle min-w-0 rounded-xl px-2.5 py-1.5 text-left sm:px-3 sm:text-right">
+            <div className="font-mono-num truncate text-[11px] font-bold text-gray-900 dark:text-white sm:text-xs">
               {ticker.superTrendDir === 1 ? 'BULL' : 'BEAR'} • ADX {ticker.adx}
             </div>
-            <div className="text-[10px] text-gray-500 dark:text-slate-400">
+            <div className="truncate text-[10px] text-gray-500 dark:text-slate-400">
               RSI {ticker.rsi}
               {isUsd && ticker.usdInr ? ` • USD/INR ₹${ticker.usdInr.toFixed(2)}` : ''}
             </div>
@@ -289,13 +289,14 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
             className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-800 transition hover:bg-gray-200 dark:border-[#24322d] dark:bg-[#18211e] dark:text-slate-200 dark:hover:bg-[#202d28]"
           >
             <Maximize2 className="h-3.5 w-3.5 text-emerald-500" />
-            <span>{isUsd ? 'Full Screen Chart' : 'Full Screen & Option Chart'}</span>
+            <span className="sm:hidden">Full Chart</span>
+            <span className="hidden sm:inline">{isUsd ? 'Full Screen Chart' : 'Full Screen & Option Chart'}</span>
           </button>
         </div>
       </div>
 
       {/* Chart Canvas */}
-      <div className="mt-3 h-[265px] w-full overflow-hidden rounded-xl border border-gray-200 dark:border-[#1f2b27] sm:h-[290px]">
+      <div className="mt-3 h-[235px] w-full overflow-hidden rounded-xl border border-gray-200 dark:border-[#1f2b27] sm:h-[290px]">
         <div ref={containerRef} className="h-full w-full" />
       </div>
     </div>

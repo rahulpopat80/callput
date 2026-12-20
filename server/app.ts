@@ -231,95 +231,107 @@ app.get('/api/snapshot', requireAuth, ensureMarketMiddleware, (_req, res) => {
 });
 
 // On-demand tick endpoint for Vercel serverless polling fallback (when WebSockets are unavailable)
-app.get('/api/tick', requireAuth, ensureMarketMiddleware, async (_req, res) => {
-  if (IS_SERVERLESS) {
-    await market.refreshLiveOnDemand();
+app.get('/api/tick', requireAuth, ensureMarketMiddleware, async (_req, res, next) => {
+  try {
+    if (IS_SERVERLESS) {
+      await market.refreshLiveOnDemand();
+    }
+    const pkt = runTickCycle(false);
+    res.json(pkt);
+  } catch (err) {
+    next(err);
   }
-  const pkt = runTickCycle(false);
-  res.json(pkt);
 });
 
-app.get('/api/search', requireAuth, ensureMarketMiddleware, async (req, res) => {
-  const q = typeof req.query.q === 'string' ? req.query.q : '';
-  const items = await market.searchUniversal(q);
-  res.json({ query: q, items });
+app.get('/api/search', requireAuth, ensureMarketMiddleware, async (req, res, next) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const items = await market.searchUniversal(q);
+    res.json({ query: q, items });
+  } catch (err) {
+    next(err);
+  }
 });
 
-app.get('/api/chart-universal', requireAuth, ensureMarketMiddleware, async (req, res) => {
-  const symbol = typeof req.query.symbol === 'string' ? req.query.symbol.trim() : '';
-  if (!symbol) {
-    res.status(400).json({ error: 'symbol is required' });
-    return;
-  }
-  const builtInId = typeof req.query.builtInScriptId === 'string' ? req.query.builtInScriptId : '';
-  if (builtInId) {
-    const series = engine.getChartSeriesForScript(builtInId);
-    const st = market.getState(builtInId);
-    if (series && st) {
-      const change = Math.round((st.price - st.prevClose) * 100) / 100;
-      const changePct = st.prevClose > 0 ? Math.round((change / st.prevClose) * 10000) / 100 : 0;
-      res.json({
-        meta: {
-          title: st.script.displayName,
-          symbol: st.script.id,
-          exchange: st.script.segment === 'MCX' ? 'MCX' : st.script.id === 'SENSEX' ? 'BSE' : 'NSE',
-          price: st.price,
-          prevClose: st.prevClose,
-          change,
-          changePct,
-          dayHigh: st.dayHigh,
-          dayLow: st.dayLow,
-          isMarketOpen: market.isMarketOpen(st.script),
-          currency: st.script.currency ?? 'INR',
-        },
-        series,
-      });
+app.get('/api/chart-universal', requireAuth, ensureMarketMiddleware, async (req, res, next) => {
+  try {
+    const symbol = typeof req.query.symbol === 'string' ? req.query.symbol.trim() : '';
+    if (!symbol) {
+      res.status(400).json({ error: 'symbol is required' });
       return;
     }
-  }
+    const builtInId = typeof req.query.builtInScriptId === 'string' ? req.query.builtInScriptId : '';
+    if (builtInId) {
+      const series = engine.getChartSeriesForScript(builtInId);
+      const st = market.getState(builtInId);
+      if (series && st) {
+        const change = Math.round((st.price - st.prevClose) * 100) / 100;
+        const changePct = st.prevClose > 0 ? Math.round((change / st.prevClose) * 10000) / 100 : 0;
+        res.json({
+          meta: {
+            title: st.script.displayName,
+            symbol: st.script.id,
+            exchange: st.script.segment === 'MCX' ? 'MCX' : st.script.id === 'SENSEX' ? 'BSE' : 'NSE',
+            price: st.price,
+            prevClose: st.prevClose,
+            change,
+            changePct,
+            dayHigh: st.dayHigh,
+            dayLow: st.dayLow,
+            isMarketOpen: market.isMarketOpen(st.script),
+            currency: st.script.currency ?? 'INR',
+          },
+          series,
+        });
+        return;
+      }
+    }
 
-  const yahooSymbol = typeof req.query.yahooSymbol === 'string' ? req.query.yahooSymbol : undefined;
-  const entityType = typeof req.query.entityType === 'string' ? req.query.entityType : 'STOCK';
-  const exchange = typeof req.query.exchange === 'string' ? req.query.exchange : 'NSE';
-  const expDate = typeof req.query.expDate === 'string' ? req.query.expDate : undefined;
-  const strikePrice = req.query.strikePrice ? Number(req.query.strikePrice) : undefined;
-  const optionSide = req.query.optionSide === 'PE' ? 'PE' : req.query.optionSide === 'CE' ? 'CE' : undefined;
-  const ltp = req.query.ltp ? Number(req.query.ltp) : undefined;
-  const title = typeof req.query.title === 'string' && req.query.title ? req.query.title : symbol;
+    const yahooSymbol = typeof req.query.yahooSymbol === 'string' ? req.query.yahooSymbol : undefined;
+    const entityType = typeof req.query.entityType === 'string' ? req.query.entityType : 'STOCK';
+    const exchange = typeof req.query.exchange === 'string' ? req.query.exchange : 'NSE';
+    const expDate = typeof req.query.expDate === 'string' ? req.query.expDate : undefined;
+    const strikePrice = req.query.strikePrice ? Number(req.query.strikePrice) : undefined;
+    const optionSide = req.query.optionSide === 'PE' ? 'PE' : req.query.optionSide === 'CE' ? 'CE' : undefined;
+    const ltp = req.query.ltp ? Number(req.query.ltp) : undefined;
+    const title = typeof req.query.title === 'string' && req.query.title ? req.query.title : symbol;
 
-  const data = await market.fetchUniversalChartInput({
-    symbol,
-    yahooSymbol,
-    entityType,
-    exchange,
-    expDate,
-    strikePrice: Number.isFinite(strikePrice) ? strikePrice : undefined,
-    optionSide,
-    ltp: Number.isFinite(ltp) ? ltp : undefined,
-  });
-  if (!data) {
-    res.status(404).json({ error: `No chart data found for ${symbol}` });
-    return;
-  }
-
-  const { series } = analyzeScriptIndicators(data.script, data.bars, data.bars, currentSettings);
-  res.json({
-    meta: {
-      title,
+    const data = await market.fetchUniversalChartInput({
       symbol,
+      yahooSymbol,
+      entityType,
       exchange,
       expDate,
-      price: data.price,
-      prevClose: data.prevClose,
-      change: data.change,
-      changePct: data.changePct,
-      dayHigh: data.dayHigh,
-      dayLow: data.dayLow,
-      isMarketOpen: data.isMarketOpen,
-      currency: data.currency,
-    },
-    series,
-  });
+      strikePrice: Number.isFinite(strikePrice) ? strikePrice : undefined,
+      optionSide,
+      ltp: Number.isFinite(ltp) ? ltp : undefined,
+    });
+    if (!data) {
+      res.status(404).json({ error: `No chart data found for ${symbol}` });
+      return;
+    }
+
+    const { series } = analyzeScriptIndicators(data.script, data.bars, data.bars, currentSettings);
+    res.json({
+      meta: {
+        title,
+        symbol,
+        exchange,
+        expDate,
+        price: data.price,
+        prevClose: data.prevClose,
+        change: data.change,
+        changePct: data.changePct,
+        dayHigh: data.dayHigh,
+        dayLow: data.dayLow,
+        isMarketOpen: data.isMarketOpen,
+        currency: data.currency,
+      },
+      series,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.get('/api/chart/:scriptId', requireAuth, ensureMarketMiddleware, (req, res) => {
@@ -426,3 +438,28 @@ app.post('/api/feed-mode', requireAuth, ensureMarketMiddleware, (req, res) => {
   broadcastFn({ type: 'SNAPSHOT', snapshot } satisfies SignalEventPacket);
   res.json(snapshot);
 });
+
+// Ensure all API errors always return structured JSON (never HTML 500 pages)
+app.use(
+  '/api',
+  (
+    err: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    const rawStatus =
+      err && typeof err === 'object'
+        ? Number((err as { status?: unknown; statusCode?: unknown }).status ?? (err as { statusCode?: unknown }).statusCode)
+        : NaN;
+    const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
+    const message =
+      err instanceof Error && err.message ? err.message : 'Internal server error';
+    if (status >= 500) {
+      console.error('[API Error]', err);
+    }
+    if (!res.headersSent) {
+      res.status(status).json({ ok: false, error: message });
+    }
+  }
+);

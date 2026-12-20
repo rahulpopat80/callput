@@ -119,3 +119,19 @@ html.dark .classic-card {
 .flash-down {
   animation: tick-down 220ms ease-out;
 }
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (max-width: 640px) {
+  button,
+  a {
+    touch-action: manipulation;
+  }
+}
