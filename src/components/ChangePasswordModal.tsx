@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, KeyRound, X } from 'lucide-react';
+import { apiUrl, parseJsonSafe } from '../utils/auth';
 
 interface ChangePasswordModalProps {
   loginId: string;
@@ -35,12 +36,16 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/auth/change-password', {
+      const res = await fetch(apiUrl('/api/auth/change-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ loginId, currentPassword, newPassword }),
       });
-      const json = (await res.json()) as { ok?: boolean; error?: string };
+      const { data: json, parseError } = await parseJsonSafe<{ ok?: boolean; error?: string }>(res);
+      if (parseError || !json) {
+        setError(parseError || 'Server returned an unexpected response.');
+        return;
+      }
       if (!res.ok || !json.ok) {
         setError(json.error || 'Password change failed.');
         return;

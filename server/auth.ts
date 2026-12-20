@@ -11,19 +11,30 @@ interface AuthRecord {
 
 interface AuthStoreFile {
   users: Record<string, AuthRecord>;
+  tokenSecret?: string;
 }
 
-interface SessionEntry {
-  loginId: string;
-  createdAt: number;
+interface TokenPayload {
+  sub: string;
+  iat: number;
+  exp: number;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+export type VerifyLoginResult =
+  | { ok: true; token: string; loginId: string }
+  | { ok: false; error: string; status: number };
+
+const DATA_DIR =
+  process.env.DATA_DIR ||
+  (process.env.VERCEL
+    ? path.join('/tmp', 'callput-data')
+    : path.resolve(process.cwd(), 'data'));
 const AUTH_PATH = path.join(DATA_DIR, 'auth.json');
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 let authStore: AuthStoreFile = { users: {} };
-const sessions = new Map<string, SessionEntry>();
+let runtimeTokenSecret: string | null = null;
+const revokedTokens = new Set<string>();
 
 function normalizeLoginId(raw: string): string {
   return raw.trim().toUpperCase();
@@ -33,9 +44,17 @@ function getDefaultLoginId(): string {
   return normalizeLoginId(process.env.APP_LOGIN_ID || 'RAHUL') || 'RAHUL';
 }
 
+function isProductionEnv(): boolean {
+  return process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+}
+
 function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+  } catch {
+    // ignore if filesystem is read-only
   }
 }
 
@@ -61,10 +80,53 @@ function verifyPasswordHash(password: string, record: AuthRecord): boolean {
 }
 
 function saveAuthStore(): void {
-  ensureDataDir();
-  const tmp = `${AUTH_PATH}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(authStore, null, 2), 'utf-8');
-  fs.renameSync(tmp, AUTH_PATH);
+  try {
+    ensureDataDir();
+    const tmp = `${AUTH_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(authStore, null, 2), 'utf-8');
+    fs.renameSync(tmp, AUTH_PATH);
+  } catch {
+    // ignore persistence errors on ephemeral/read-only environments
+  }
+}
+
+/**
+ * Resolves a stable HMAC secret for stateless bearer tokens across serverless invocations.
+ */
+function getTokenSecret(): string {
+  if (process.env.AUTH_SECRET && process.env.AUTH_SECRET.length >= 8) {
+    return process.env.AUTH_SECRET;
+  }
+  if (process.env.APP_PASSWORD && process.env.APP_PASSWORD.length >= 4) {
+    return crypto
+      .createHash('sha256')
+      .update(`rcpm-token-v1:${getDefaultLoginId()}:${process.env.APP_PASSWORD}`)
+      .digest('hex');
+  }
+  if (authStore.tokenSecret) {
+    return authStore.tokenSecret;
+  }
+  if (!runtimeTokenSecret) {
+    runtimeTokenSecret = crypto.randomBytes(32).toString('hex');
+    authStore.tokenSecret = runtimeTokenSecret;
+    saveAuthStore();
+  }
+  return runtimeTokenSecret;
+}
+
+function signToken(loginId: string): string {
+  const now = Date.now();
+  const payload: TokenPayload = {
+    sub: loginId,
+    iat: now,
+    exp: now + SESSION_TTL_MS,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getTokenSecret())
+    .update(encodedPayload)
+    .digest('base64url');
+  return `${encodedPayload}.${sig}`;
 }
 
 export function initAuth(): void {
@@ -73,7 +135,7 @@ export function initAuth(): void {
     try {
       const parsed = JSON.parse(fs.readFileSync(AUTH_PATH, 'utf-8')) as Partial<AuthStoreFile>;
       if (parsed.users && typeof parsed.users === 'object') {
-        authStore = { users: parsed.users };
+        authStore = { users: parsed.users, tokenSecret: parsed.tokenSecret };
       }
     } catch {
       authStore = { users: {} };
@@ -89,33 +151,44 @@ export function initAuth(): void {
   } else if (!authStore.users[defaultLoginId] && Object.keys(authStore.users).length === 0) {
     console.warn(
       `[Auth] No stored account or APP_PASSWORD env var found for ${defaultLoginId}. ` +
-        (process.env.NODE_ENV === 'production'
-          ? 'Set APP_PASSWORD to enable sign-in.'
+        (isProductionEnv()
+          ? 'Set APP_PASSWORD in your environment variables to enable sign-in.'
           : 'First sign-in in development mode will initialize and hash the password.')
     );
   }
 }
 
-function issueSession(loginId: string): string {
-  const token = crypto.randomBytes(32).toString('hex');
-  sessions.set(token, { loginId, createdAt: Date.now() });
-  return token;
-}
-
-export function verifyLogin(
-  loginId: string,
-  password: string
-): { token: string; loginId: string } | null {
+export function verifyLogin(loginId: string, password: string): VerifyLoginResult {
   const id = normalizeLoginId(loginId);
-  if (!id || !password) return null;
+  if (!id || !password) {
+    return { ok: false, error: 'Please enter Login ID and Password.', status: 400 };
+  }
 
+  const defaultLoginId = getDefaultLoginId();
+  const envPassword = process.env.APP_PASSWORD;
   const existing = authStore.users[id];
-  if (!existing) {
-    const defaultLoginId = getDefaultLoginId();
+
+  // Re-sync env password on cold serverless instances where /tmp is empty
+  if (!existing && envPassword && envPassword.length >= 4 && id === defaultLoginId) {
+    authStore.users[id] = createAuthRecord(id, envPassword);
+    saveAuthStore();
+  }
+
+  const record = authStore.users[id];
+  if (!record) {
     const noUsersConfigured = Object.keys(authStore.users).length === 0;
+    if (noUsersConfigured && !envPassword && isProductionEnv()) {
+      return {
+        ok: false,
+        error:
+          'Server login password is not configured yet. Set APP_PASSWORD in Vercel Environment Variables and redeploy.',
+        status: 503,
+      };
+    }
+
     const isDevBootstrap =
-      process.env.NODE_ENV !== 'production' &&
-      !process.env.APP_PASSWORD &&
+      !isProductionEnv() &&
+      !envPassword &&
       noUsersConfigured &&
       id === defaultLoginId &&
       password.length >= 4;
@@ -123,27 +196,54 @@ export function verifyLogin(
     if (isDevBootstrap) {
       authStore.users[id] = createAuthRecord(id, password);
       saveAuthStore();
-      return { token: issueSession(id), loginId: id };
+      return { ok: true, token: signToken(id), loginId: id };
     }
-    return null;
+
+    return { ok: false, error: 'Invalid Login ID or Password', status: 401 };
   }
 
-  if (!verifyPasswordHash(password, existing)) {
-    return null;
+  if (!verifyPasswordHash(password, record)) {
+    return { ok: false, error: 'Invalid Login ID or Password', status: 401 };
   }
 
-  return { token: issueSession(existing.loginId), loginId: existing.loginId };
+  return { ok: true, token: signToken(record.loginId), loginId: record.loginId };
 }
 
 export function verifySessionToken(token: string | null | undefined): string | null {
-  if (!token) return null;
-  const entry = sessions.get(token);
-  if (!entry) return null;
-  if (Date.now() - entry.createdAt > SESSION_TTL_MS) {
-    sessions.delete(token);
+  if (!token || revokedTokens.has(token)) return null;
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return null;
+
+  const encodedPayload = token.slice(0, dotIdx);
+  const sig = token.slice(dotIdx + 1);
+  if (!encodedPayload || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', getTokenSecret())
+    .update(encodedPayload)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig, 'utf-8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf-8');
+  if (sigBuf.length !== expectedBuf.length) return null;
+  if (!crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf-8')
+    ) as Partial<TokenPayload>;
+    if (typeof parsed.sub !== 'string' || typeof parsed.exp !== 'number') return null;
+    if (Date.now() > parsed.exp) return null;
+
+    const existing = authStore.users[parsed.sub];
+    if (existing && typeof parsed.iat === 'number' && parsed.iat < existing.updatedAt - 1000) {
+      // Token issued before a password change on this instance
+      return null;
+    }
+    return parsed.sub;
+  } catch {
     return null;
   }
-  return entry.loginId;
 }
 
 export function changePassword(
@@ -159,6 +259,11 @@ export function changePassword(
     return { ok: false, error: 'New password must be at least 4 characters' };
   }
 
+  const defaultLoginId = getDefaultLoginId();
+  if (!authStore.users[id] && process.env.APP_PASSWORD && id === defaultLoginId) {
+    authStore.users[id] = createAuthRecord(id, process.env.APP_PASSWORD);
+  }
+
   const existing = authStore.users[id];
   if (!existing) {
     return { ok: false, error: 'Invalid Login ID or Current Password' };
@@ -169,15 +274,13 @@ export function changePassword(
 
   authStore.users[id] = createAuthRecord(id, newPassword);
   saveAuthStore();
-
-  // Invalidate existing sessions for this user after password rotation
-  for (const [token, entry] of sessions.entries()) {
-    if (entry.loginId === id) sessions.delete(token);
-  }
   return { ok: true };
 }
 
 export function logoutSession(token: string | null | undefined): void {
   if (!token) return;
-  sessions.delete(token);
+  revokedTokens.add(token);
+  if (revokedTokens.size > 500) {
+    revokedTokens.clear();
+  }
 }

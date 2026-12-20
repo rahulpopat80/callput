@@ -11,7 +11,7 @@ import {
   TradeSignal,
 } from '../../shared/types';
 import { playAlertChime } from '../utils/format';
-import { authFetch } from '../utils/auth';
+import { authFetch, wsUrl } from '../utils/auth';
 
 export interface ToastItem {
   id: string;
@@ -52,7 +52,7 @@ export function useMarketStream(authToken: string | null) {
         soundEnabledRef.current = data.settings.execution.soundEnabled;
       }
     } catch {
-      // handled by WS reconnect
+      // handled by WS / polling retry
     }
   }, [authToken]);
 
@@ -71,26 +71,122 @@ export function useMarketStream(authToken: string | null) {
       setConnected(false);
       return;
     }
-    void fetchSnapshot();
+
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let pollingInFlight = false;
     let unmounted = false;
 
-    const connect = () => {
+    const applyTickBatch = (msg: TickUpdatePacket) => {
+      tickCounterRef.current += 1;
+      let needsSnapshotRefresh = false;
+      setSnapshot((prev) => {
+        if (!prev) {
+          needsSnapshotRefresh = true;
+          return prev;
+        }
+        const updateMap = new Map(msg.signalUpdates.map((u) => [u.id, u]));
+        if (
+          msg.signalUpdates.length !== prev.openSignals.length ||
+          prev.openSignals.some((s) => !updateMap.has(s.id))
+        ) {
+          needsSnapshotRefresh = true;
+        }
+        const nextOpen = prev.openSignals.map((sig) => {
+          const u = updateMap.get(sig.id);
+          if (!u) return sig;
+          return {
+            ...sig,
+            liveRate: u.liveRate,
+            pnl: u.pnl,
+            underlyingLivePrice: u.underlyingLivePrice,
+            suggestion: u.suggestion,
+            trailingSl: u.trailingSl,
+            t1Hit: u.t1Hit,
+            chancePct: u.chancePct,
+          };
+        });
+
+        return {
+          ...prev,
+          tickers: msg.tickers as TickerQuote[],
+          openSignals: nextOpen,
+          accuracy: msg.accuracy as AccuracyMetrics,
+          accuracyInd1: msg.accuracyInd1 as AccuracyMetrics,
+          accuracyInd2: msg.accuracyInd2 as AccuracyMetrics,
+          mcxStatus: msg.mcxStatus as McxSessionStatus,
+          breadth: msg.breadth as HeavyweightBreadth[],
+          optionDepth: msg.optionDepth ?? prev.optionDepth,
+          serverTimeMs: msg.serverTimeMs,
+        };
+      });
+      if (needsSnapshotRefresh) {
+        void fetchSnapshot();
+      }
+    };
+
+    const runHttpPollTick = async () => {
+      if (unmounted || pollingInFlight) return;
+      pollingInFlight = true;
+      try {
+        const res = await authFetch('/api/tick');
+        if (res.ok) {
+          const pkt = (await res.json()) as TickUpdatePacket;
+          if (!unmounted && pkt.type === 'TICK_BATCH') {
+            setConnected(true);
+            applyTickBatch(pkt);
+          }
+        } else if (!unmounted && res.status === 401) {
+          setConnected(false);
+        }
+      } catch {
+        if (!unmounted) setConnected(false);
+      } finally {
+        pollingInFlight = false;
+      }
+    };
+
+    const startPolling = () => {
+      if (pollTimer || unmounted) return;
+      void runHttpPollTick();
+      pollTimer = setInterval(() => {
+        void runHttpPollTick();
+      }, 2000);
+    };
+
+    const stopPolling = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const connectWebSocket = () => {
       if (unmounted) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws?token=${encodeURIComponent(authToken)}`;
-      ws = new WebSocket(url);
+      const url = wsUrl(`/ws?token=${encodeURIComponent(authToken)}`);
+      try {
+        ws = new WebSocket(url);
+      } catch {
+        startPolling();
+        return;
+      }
 
       ws.onopen = () => {
+        stopPolling();
         setConnected(true);
       };
 
       ws.onclose = () => {
         setConnected(false);
         if (!unmounted) {
-          reconnectTimer = setTimeout(connect, 1500);
+          startPolling();
+          reconnectTimer = setTimeout(connectWebSocket, 4000);
         }
+      };
+
+      ws.onerror = () => {
+        if (!unmounted) startPolling();
       };
 
       ws.onmessage = (ev) => {
@@ -100,38 +196,7 @@ export function useMarketStream(authToken: string | null) {
             setSnapshot(msg.snapshot);
             soundEnabledRef.current = msg.snapshot.settings.execution.soundEnabled;
           } else if (msg.type === 'TICK_BATCH') {
-            tickCounterRef.current += 1;
-            setSnapshot((prev) => {
-              if (!prev) return prev;
-              const updateMap = new Map(msg.signalUpdates.map((u) => [u.id, u]));
-              const nextOpen = prev.openSignals.map((sig) => {
-                const u = updateMap.get(sig.id);
-                if (!u) return sig;
-                return {
-                  ...sig,
-                  liveRate: u.liveRate,
-                  pnl: u.pnl,
-                  underlyingLivePrice: u.underlyingLivePrice,
-                  suggestion: u.suggestion,
-                  trailingSl: u.trailingSl,
-                  t1Hit: u.t1Hit,
-                  chancePct: u.chancePct,
-                };
-              });
-
-              return {
-                ...prev,
-                tickers: msg.tickers as TickerQuote[],
-                openSignals: nextOpen,
-                accuracy: msg.accuracy as AccuracyMetrics,
-                accuracyInd1: msg.accuracyInd1 as AccuracyMetrics,
-                accuracyInd2: msg.accuracyInd2 as AccuracyMetrics,
-                mcxStatus: msg.mcxStatus as McxSessionStatus,
-                breadth: msg.breadth as HeavyweightBreadth[],
-                optionDepth: msg.optionDepth ?? prev.optionDepth,
-                serverTimeMs: msg.serverTimeMs,
-              };
-            });
+            applyTickBatch(msg);
           } else if (msg.type === 'NEW_SIGNAL' && msg.signal) {
             const newSig = msg.signal;
             const dedupKey = (s: { scriptId?: string; scriptName?: string; date?: string; time?: string; entry: number }) =>
@@ -160,7 +225,7 @@ export function useMarketStream(authToken: string | null) {
             });
           } else if (msg.type === 'SIGNAL_CLOSED' && msg.signal) {
             const closedSig = msg.signal;
-            void fetchSnapshot(); // refresh Contract Over & Daily Position cleanly
+            void fetchSnapshot();
             const isWin = closedSig.result !== 'SL Hit';
             if (soundEnabledRef.current) playAlertChime(isWin ? 'WIN' : 'SL');
             pushToast({
@@ -185,9 +250,27 @@ export function useMarketStream(authToken: string | null) {
       };
     };
 
-    connect();
+    void (async () => {
+      await fetchSnapshot();
+      if (unmounted) return;
+      try {
+        const res = await authFetch('/api/health');
+        if (res.ok) {
+          const health = (await res.json()) as { mode?: string };
+          if (health.mode === 'serverless') {
+            startPolling();
+            return;
+          }
+        }
+      } catch {
+        // fallback to WS attempt then polling
+      }
+      connectWebSocket();
+    })();
+
     return () => {
       unmounted = true;
+      stopPolling();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) ws.close();
     };

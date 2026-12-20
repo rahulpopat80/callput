@@ -13,7 +13,11 @@ import {
 import { DEFAULT_SETTINGS } from './defaults.ts';
 import { getIstParts } from './indicators.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR =
+  process.env.DATA_DIR ||
+  (process.env.VERCEL
+    ? path.join('/tmp', 'callput-data')
+    : path.resolve(process.cwd(), 'data'));
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const LIFETIME_PATH = path.join(DATA_DIR, 'lifetime_script_stats.json');

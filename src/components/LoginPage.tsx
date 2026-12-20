@@ -12,7 +12,7 @@ import {
   User,
 } from 'lucide-react';
 import { ThemeMode } from '../../shared/types';
-import { setAuthToken } from '../utils/auth';
+import { apiUrl, parseJsonSafe, setAuthToken } from '../utils/auth';
 
 interface LoginPageProps {
   theme: ThemeMode;
@@ -51,17 +51,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await fetch(apiUrl('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ loginId: loginId.trim(), password }),
       });
-      const json = (await res.json()) as {
+      const { data: json, parseError } = await parseJsonSafe<{
         ok?: boolean;
         token?: string;
         loginId?: string;
         error?: string;
-      };
+      }>(res);
+      if (parseError || !json) {
+        setError(parseError || 'Server returned an unexpected response.');
+        return;
+      }
       if (!res.ok || !json.token || !json.loginId) {
         setError(json.error || 'Invalid Login ID or Password.');
         return;
@@ -69,7 +73,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setAuthToken(json.token);
       onLoginSuccess(json.loginId, json.token);
     } catch {
-      setError('Unable to reach server. Please try again.');
+      setError('Unable to reach server. Check your deployment API URL or try again.');
     } finally {
       setBusy(false);
     }
@@ -93,7 +97,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/auth/change-password', {
+      const res = await fetch(apiUrl('/api/auth/change-password'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -102,7 +106,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           newPassword,
         }),
       });
-      const json = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      const { data: json, parseError } = await parseJsonSafe<{
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      }>(res);
+      if (parseError || !json) {
+        setError(parseError || 'Server returned an unexpected response.');
+        return;
+      }
       if (!res.ok || !json.ok) {
         setError(json.error || 'Password change failed.');
         return;
@@ -114,7 +126,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       setPassword('');
       setMode('login');
     } catch {
-      setError('Unable to reach server. Please try again.');
+      setError('Unable to reach server. Check your deployment API URL or try again.');
     } finally {
       setBusy(false);
     }

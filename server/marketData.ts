@@ -141,11 +141,20 @@ export class MarketDataManager {
 
   constructor(private getSettings: () => ModuleSettings) {}
 
-  public async init(): Promise<void> {
+  private lastOnDemandQuoteMs = 0;
+  private lastOnDemandBarsMs = 0;
+
+  public async init(startBackgroundTimers = true): Promise<void> {
     // Seed Swissquote XAU/USD & XAG/USD spot BEFORE Yahoo GC=F / SI=F bars so basis scales cleanly
-    await this.pollSwissquoteAndParity();
-    await this.syncHistoricalYahooBars();
-    await this.syncOfficialExchangeQuotes(true);
+    await this.pollSwissquoteAndParity().catch(() => {});
+    await this.syncHistoricalYahooBars().catch(() => {});
+    await this.syncOfficialExchangeQuotes(true).catch(() => {});
+
+    const now = Date.now();
+    this.lastOnDemandQuoteMs = now;
+    this.lastOnDemandBarsMs = now;
+
+    if (!startBackgroundTimers) return;
 
     // Exact 5 Hz (200ms) real-time Swissquote XAU/USD & XAG/USD live tick stream
     this.swissquoteTimer = setInterval(() => {
@@ -161,6 +170,21 @@ export class MarketDataManager {
     this.slowBarsTimer = setInterval(() => {
       void this.syncHistoricalYahooBars();
     }, 30000);
+  }
+
+  public async refreshLiveOnDemand(nowMs = Date.now()): Promise<void> {
+    const tasks: Promise<unknown>[] = [];
+    if (nowMs - this.lastOnDemandQuoteMs >= 1500) {
+      this.lastOnDemandQuoteMs = nowMs;
+      tasks.push(this.pollSwissquoteAndParity(), this.syncOfficialExchangeQuotes(false));
+    }
+    if (nowMs - this.lastOnDemandBarsMs >= 30000) {
+      this.lastOnDemandBarsMs = nowMs;
+      tasks.push(this.syncHistoricalYahooBars());
+    }
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks);
+    }
   }
 
   public stop(): void {
