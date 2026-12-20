@@ -25,7 +25,7 @@ import {
   getAiDigitalCooldownBars,
   precomputeAiDigital,
 } from './aiDigitalEngine.ts';
-import { getTradingSessionStatus, isInd2SignalWindowOpen } from './marketHours.ts';
+import { getTradingSessionStatus, isAllSignalsWindowOpen } from './marketHours.ts';
 import { MarketDataManager } from './marketData.ts';
 import {
   PersistedStore,
@@ -201,10 +201,10 @@ export class SignalEngine {
           this.store.contractOverSignals.filter((s) => s.scriptId === script.id).length;
         if (existingCountForScript >= 2) continue;
 
-        // Enforce Rahul's Ind 2 strictly inside 09:00 AM - 11:30 PM IST & never on trading holidays
+        // Enforce Rahul's Ind 1, Ind 2 & all suggestions strictly inside 09:00 AM - 11:30 PM IST & never on trading holidays/weekends
         if (
           settings.execution.feedMode !== 'ACTIVE_SIMULATOR' &&
-          !isInd2SignalWindowOpen(curBar.time * 1000).allowed
+          !isAllSignalsWindowOpen(curBar.time * 1000).allowed
         ) {
           continue;
         }
@@ -336,6 +336,12 @@ export class SignalEngine {
           }
 
           if (i - lastFiredIdx < cooldown) continue;
+          if (
+            settings.execution.feedMode !== 'ACTIVE_SIMULATOR' &&
+            !isAllSignalsWindowOpen(curBar.time * 1000).allowed
+          ) {
+            continue;
+          }
           const sig1 = evaluateAiDigitalAtClosedBar(
             script,
             bars,
@@ -400,6 +406,14 @@ export class SignalEngine {
 
     let firstCreated: TradeSignal | null = null;
 
+    // Strictly enforce 09:00 AM – 11:30 PM IST & no suggestions on trading holidays/weekends for Ind 1, Ind 2 & all engines
+    const allSignalsAllowed =
+      settings.execution.feedMode === 'ACTIVE_SIMULATOR' ||
+      isAllSignalsWindowOpen(nowMs).allowed;
+    if (!allSignalsAllowed) {
+      return null;
+    }
+
     // 1) Evaluate Rahul's Ind 1 (AI DIGITAL Strategy) on strictly closed bar (bars.length - 2)
     if (settings.aiDigital.enabled && state.bars.length >= 26) {
       const closedIdx = state.bars.length - 2;
@@ -450,12 +464,8 @@ export class SignalEngine {
     }
 
     // 2) Evaluate Rahul's Ind 2 (SuperTrend / VWAP / CPR / ORB-RVOL Strategy)
-    // Strictly enforce 09:00 AM – 11:30 PM IST & no suggestions on trading holidays/weekends
-    const ind2Allowed =
-      settings.execution.feedMode === 'ACTIVE_SIMULATOR' ||
-      isInd2SignalWindowOpen(nowMs).allowed;
     const lastBar = state.bars[state.bars.length - 1];
-    if (ind2Allowed && this.lastSignalBarByScript.get(scriptId) !== lastBar.time) {
+    if (this.lastSignalBarByScript.get(scriptId) !== lastBar.time) {
       const sig2 = this.evaluateBarsForSignal(state.script, state.bars, settings, nowMs, false);
       if (sig2) {
         const dup2 = this.store.openSignals.find(
@@ -1103,13 +1113,12 @@ export class SignalEngine {
     // Massages keeps ONLY 1 day (today IST) notifications; ignore historical previous-day bars
     if (ist.dateKey !== todayKey) return;
 
-    // Strictly block Rahul's Ind 2 suggestion/notification broadcasts outside 09:00 AM–11:30 PM IST or on holidays
+    // Strictly block Rahul's Ind 1, Ind 2 & all new suggestion broadcasts outside 09:00 AM–11:30 PM IST or on weekends/holidays
     const settings = this.getSettings();
     if (
       settings.execution.feedMode !== 'ACTIVE_SIMULATOR' &&
-      sig.signalType === "Rahul's Ind 2" &&
       kind === 'NEW_SIGNAL' &&
-      !isInd2SignalWindowOpen(nowMs).allowed
+      !isAllSignalsWindowOpen(nowMs).allowed
     ) {
       return;
     }

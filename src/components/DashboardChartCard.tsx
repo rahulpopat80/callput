@@ -16,6 +16,7 @@ import {
 import { formatNumber } from '../utils/format';
 import { authFetch } from '../utils/auth';
 import { applySignalPriceLines, buildSignalMarkers } from '../utils/chartMarkers';
+import { getCachedChart, setCachedChart } from '../utils/chartCache';
 
 interface DashboardChartCardProps {
   ticker: TickerQuote | undefined;
@@ -31,32 +32,50 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
   onExpandFullScreen,
 }) => {
   const [styleMode, setStyleMode] = useState<'line' | 'candle'>('line');
-  const [seriesData, setSeriesData] = useState<ChartIndicatorSeries | null>(null);
+  const scriptId = ticker?.id ?? 'GOLDM';
+  const [seriesData, setSeriesData] = useState<ChartIndicatorSeries | null>(() =>
+    getCachedChart(`dash:${scriptId}`)
+  );
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const areaSeriesRef = useRef<ISeriesApi<'Area'> | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const signalRef = useRef<TradeSignal | null | undefined>(signal);
+  signalRef.current = signal;
 
-  const scriptId = ticker?.id ?? 'GOLDM';
   const isLight = theme === 'light';
+  const isUp = (ticker?.change ?? 0) >= 0;
+  // Stable primitive key so 5Hz liveRate/pnl updates NEVER recreate the chart canvas
+  const signalKey = signal
+    ? `${signal.id}|${signal.t1Hit ? 1 : 0}|${signal.t1HitCandleTime ?? ''}|${signal.t2HitCandleTime ?? ''}|${signal.slHitCandleTime ?? ''}|${signal.result}|${signal.entry}|${signal.target1}|${signal.target2}|${signal.sl}`
+    : '';
 
   useEffect(() => {
+    const cacheKey = `dash:${scriptId}`;
+    const cached = getCachedChart(cacheKey);
+    if (cached) setSeriesData(cached);
+
     let active = true;
+    const ctrl = new AbortController();
     const load = async () => {
       try {
-        const res = await authFetch(`/api/chart/${encodeURIComponent(scriptId)}`);
+        const res = await authFetch(`/api/chart/${encodeURIComponent(scriptId)}`, {
+          signal: ctrl.signal,
+        });
         if (res.ok && active) {
           const j = (await res.json()) as ChartIndicatorSeries;
+          setCachedChart(cacheKey, j);
           setSeriesData(j);
         }
       } catch {
-        // ignore transient error
+        // ignore abort or transient error
       }
     };
     void load();
     const timer = setInterval(load, 8000);
     return () => {
       active = false;
+      ctrl.abort();
       clearInterval(timer);
     };
   }, [scriptId]);
@@ -65,6 +84,7 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
     const el = containerRef.current;
     if (!el || !seriesData || seriesData.bars.length === 0) return;
 
+    const isMobile = window.innerWidth < 640;
     const bg = isLight ? '#FFFFFF' : '#131A18';
     const textCol = isLight ? '#4B5563' : '#94A3B8';
     const gridCol = isLight ? '#F1F5F9' : 'rgba(148, 163, 184, 0.06)';
@@ -76,7 +96,7 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
         background: { color: bg },
         textColor: textCol,
         fontFamily: 'JetBrains Mono, Inter, sans-serif',
-        fontSize: 11,
+        fontSize: isMobile ? 9.5 : 11,
       },
       grid: {
         vertLines: { color: gridCol },
@@ -87,7 +107,7 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
         vertLine: { color: '#10B981', style: LineStyle.Dashed },
         horzLine: { color: '#10B981', style: LineStyle.Dashed },
       },
-      rightPriceScale: { borderColor: borderCol },
+      rightPriceScale: { borderColor: borderCol, minimumWidth: isMobile ? 48 : 62 },
       timeScale: {
         borderColor: borderCol,
         timeVisible: true,
@@ -104,8 +124,8 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
       },
     });
 
+    const sig = signalRef.current;
     if (styleMode === 'line') {
-      const isUp = (ticker?.change ?? 0) >= 0;
       const lineCol = isUp ? '#10B981' : '#EF4444';
       const area = chart.addAreaSeries({
         lineColor: lineCol,
@@ -116,9 +136,9 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
       area.setData(
         seriesData.bars.map((b) => ({ time: b.time as Time, value: b.close }))
       );
-      if (signal) {
-        area.setMarkers(buildSignalMarkers(signal, seriesData.bars, false));
-        applySignalPriceLines(area, signal, seriesData.bars, false, isLight);
+      if (sig) {
+        area.setMarkers(buildSignalMarkers(sig, seriesData.bars, false));
+        applySignalPriceLines(area, sig, seriesData.bars, false, isLight);
       }
       areaSeriesRef.current = area;
       candleSeriesRef.current = null;
@@ -140,17 +160,18 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
           close: b.close,
         }))
       );
-      if (signal) {
-        candles.setMarkers(buildSignalMarkers(signal, seriesData.bars, false));
-        applySignalPriceLines(candles, signal, seriesData.bars, false, isLight);
+      if (sig) {
+        candles.setMarkers(buildSignalMarkers(sig, seriesData.bars, false));
+        applySignalPriceLines(candles, sig, seriesData.bars, false, isLight);
       }
       candleSeriesRef.current = candles;
       areaSeriesRef.current = null;
     }
 
     const len = seriesData.bars.length;
-    if (len > 75) {
-      chart.timeScale().setVisibleLogicalRange({ from: len - 75, to: len + 3 });
+    const visibleCount = isMobile ? 38 : 72;
+    if (len > visibleCount) {
+      chart.timeScale().setVisibleLogicalRange({ from: len - visibleCount, to: len + 3 });
     } else {
       chart.timeScale().fitContent();
     }
@@ -162,9 +183,9 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
       areaSeriesRef.current = null;
       candleSeriesRef.current = null;
     };
-  }, [seriesData, styleMode, isLight, ticker?.change, signal]);
+  }, [seriesData, styleMode, isLight, isUp, signalKey]);
 
-  // 4-5 Hz live tick update on the dashboard chart
+  // 4-5 Hz live tick update on the dashboard chart (zero canvas rebuild)
   useEffect(() => {
     if (!ticker || !seriesData || seriesData.bars.length === 0) return;
     const lastBar = seriesData.bars[seriesData.bars.length - 1];

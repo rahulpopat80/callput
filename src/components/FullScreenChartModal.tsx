@@ -7,6 +7,7 @@ import {
   Time,
 } from 'lightweight-charts';
 import {
+  ArrowLeft,
   CheckCircle2,
   GripHorizontal,
   Layers,
@@ -42,6 +43,7 @@ import {
   resolveSignalChartEvents,
   toggleBrowserFullscreen,
 } from '../utils/chartMarkers';
+import { getCachedChart, setCachedChart } from '../utils/chartCache';
 
 interface FullScreenChartModalProps {
   signal: TradeSignal | null;
@@ -88,10 +90,19 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
   const activeSide: OptionSide = effectiveSignal?.callPut ?? sideForTicker;
   const activeStrike = effectiveSignal?.strikePrice ?? liveTicker?.atmStrike;
 
-  const [seriesData, setSeriesData] = useState<ChartIndicatorSeries | null>(null);
+  const cacheKey = `full:${scriptId}:${activeStrike ?? 'ATM'}:${activeSide}`;
+  const [seriesData, setSeriesData] = useState<ChartIndicatorSeries | null>(() =>
+    getCachedChart(cacheKey)
+  );
   const isUsdRef = Boolean(liveTicker?.currency === 'USD' || liveTicker?.segment === 'COMEX');
   const usdDecimals = liveTicker?.id === 'XAGUSD' ? 3 : 2;
   const [chartMode, setChartMode] = useState<ChartMode>(isUsdRef ? 'underlying' : 'split');
+  // Stable primitive key so 5Hz liveRate/pnl updates NEVER destroy & recreate the 3 charts
+  const effectiveSignalRef = useRef<TradeSignal | null>(effectiveSignal);
+  effectiveSignalRef.current = effectiveSignal;
+  const effectiveSignalKey = effectiveSignal
+    ? `${effectiveSignal.id}|${effectiveSignal.t1Hit ? 1 : 0}|${effectiveSignal.t1HitCandleTime ?? ''}|${effectiveSignal.t2HitCandleTime ?? ''}|${effectiveSignal.slHitCandleTime ?? ''}|${effectiveSignal.result}|${effectiveSignal.entry}|${effectiveSignal.target1}|${effectiveSignal.target2}|${effectiveSignal.sl}`
+    : '';
   // Default CLEAN chart: indicator effects stay active, lines are hidden until toggled ON!
   const [showSuperTrend, setShowSuperTrend] = useState(false);
   const [showEma, setShowEma] = useState(false);
@@ -127,7 +138,12 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [boxPos, setBoxPos] = useState<{ x: number; y: number }>({ x: 20, y: 14 });
-  const [isZoomedOut, setIsZoomedOut] = useState(false);
+  const [isZoomedOut, setIsZoomedOut] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+  const [mobileBoxExpanded, setMobileBoxExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  );
   const [isBoxHovered, setIsBoxHovered] = useState(false);
   const nowMs = useNowTick(15000);
   const dragStateRef = useRef<{
@@ -181,32 +197,45 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     });
   }, [scriptId, effectiveSignal?.id]);
 
-  const fetchChartData = useCallback(async () => {
-    try {
-      const qs = new URLSearchParams();
-      if (activeStrike) qs.set('strike', String(activeStrike));
-      qs.set('side', activeSide);
-      const res = await authFetch(`/api/chart/${encodeURIComponent(scriptId)}?${qs.toString()}`);
-      if (res.ok) {
-        const json = (await res.json()) as ChartIndicatorSeries;
-        setSeriesData(json);
+  const fetchChartData = useCallback(
+    async (abortSignal?: AbortSignal) => {
+      try {
+        const qs = new URLSearchParams();
+        if (activeStrike) qs.set('strike', String(activeStrike));
+        qs.set('side', activeSide);
+        const res = await authFetch(`/api/chart/${encodeURIComponent(scriptId)}?${qs.toString()}`, {
+          signal: abortSignal,
+        });
+        if (res.ok) {
+          const json = (await res.json()) as ChartIndicatorSeries;
+          setCachedChart(cacheKey, json);
+          setSeriesData(json);
+        }
+      } catch {
+        // ignore abort or transient errors
       }
-    } catch {
-      // ignore transient errors
-    }
-  }, [scriptId, activeStrike, activeSide]);
+    },
+    [scriptId, activeStrike, activeSide, cacheKey]
+  );
 
   useEffect(() => {
-    void fetchChartData();
+    const cached = getCachedChart(cacheKey);
+    if (cached) setSeriesData(cached);
+    const ctrl = new AbortController();
+    void fetchChartData(ctrl.signal);
     const t = setInterval(() => {
       void fetchChartData();
     }, 10000);
-    return () => clearInterval(t);
-  }, [fetchChartData]);
+    return () => {
+      ctrl.abort();
+      clearInterval(t);
+    };
+  }, [fetchChartData, cacheKey]);
 
   // Compute live SVG connecting lines for Entry, Target 1, Target 2, and Stop Loss Hit
   const recomputeLines = useCallback(() => {
-    if (!effectiveSignal) {
+    const activeSig = effectiveSignalRef.current;
+    if (!activeSig) {
       setOverlayLines([]);
       return;
     }
@@ -222,7 +251,7 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     }
 
     const bars = isOptOnly ? seriesData.optionBars : seriesData.bars;
-    const events = resolveSignalChartEvents(effectiveSignal, bars, isOptOnly);
+    const events = resolveSignalChartEvents(activeSig, bars, isOptOnly);
     if (!events) {
       setOverlayLines([]);
       return;
@@ -328,13 +357,14 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     }
 
     setOverlayLines(next);
-  }, [seriesData, effectiveSignal, chartMode, isLight]);
+  }, [seriesData, effectiveSignalKey, chartMode, isLight]);
 
   // Build Underlying Chart (Theme-aware White/Gray vs Classic Dark)
   useEffect(() => {
     const container = mainContainerRef.current;
     if (!container || !seriesData || chartMode === 'option') return;
 
+    const isMobile = window.innerWidth < 640;
     const chartBg = isLight ? '#FFFFFF' : '#101514';
     const textCol = isLight ? '#374151' : '#94A3B8';
     const gridCol = isLight ? '#E5E7EB' : 'rgba(148, 163, 184, 0.07)';
@@ -346,7 +376,7 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
         background: { color: chartBg },
         textColor: textCol,
         fontFamily: 'JetBrains Mono, Inter, sans-serif',
-        fontSize: 11,
+        fontSize: isMobile ? 9.5 : 11,
       },
       grid: {
         vertLines: { color: gridCol },
@@ -357,11 +387,11 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
         vertLine: { color: isLight ? '#6B7280' : '#94A3B8', style: LineStyle.Dashed },
         horzLine: { color: isLight ? '#6B7280' : '#94A3B8', style: LineStyle.Dashed },
       },
-      rightPriceScale: { borderColor: borderCol, minimumWidth: 64 },
+      rightPriceScale: { borderColor: borderCol, minimumWidth: isMobile ? 48 : 64 },
       timeScale: {
         borderColor: borderCol,
         visible: !showSubPane,
-        rightOffset: 10,
+        rightOffset: isMobile ? 5 : 10,
         timeVisible: true,
         secondsVisible: false,
         tickMarkFormatter: (time: number) => {
@@ -396,9 +426,10 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
       }))
     );
 
-    if (effectiveSignal && seriesData.bars.length > 0) {
-      candleSeries.setMarkers(buildSignalMarkers(effectiveSignal, seriesData.bars, false));
-      applySignalPriceLines(candleSeries, effectiveSignal, seriesData.bars, false, isLight);
+    const activeSig = effectiveSignalRef.current;
+    if (activeSig && seriesData.bars.length > 0) {
+      candleSeries.setMarkers(buildSignalMarkers(activeSig, seriesData.bars, false));
+      applySignalPriceLines(candleSeries, activeSig, seriesData.bars, false, isLight);
     }
 
     if (showSuperTrend) {
@@ -416,7 +447,7 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
       );
     }
 
-    const isInd1 = effectiveSignal?.signalType === "Rahul's Ind 1";
+    const isInd1 = activeSig?.signalType === "Rahul's Ind 1";
 
     if (showEma) {
       const ema9 = chart.addLineSeries({
@@ -545,10 +576,11 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     }
 
     const barCount = seriesData.bars.length;
-    if (barCount > 65) {
+    const visibleBars = isMobile ? 38 : 65;
+    if (barCount > visibleBars) {
       chart.timeScale().setVisibleLogicalRange({
-        from: barCount - 65,
-        to: barCount + 10,
+        from: barCount - visibleBars,
+        to: barCount + (isMobile ? 4 : 10),
       });
     } else {
       chart.timeScale().fitContent();
@@ -691,13 +723,14 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
       mainChartRef.current = null;
       mainCandleSeriesRef.current = null;
     };
-  }, [seriesData, chartMode, showSuperTrend, showEma, showVwap, showBbKc, showSubPane, showPivots, effectiveSignal, isLight]);
+  }, [seriesData, chartMode, showSuperTrend, showEma, showVwap, showBbKc, showSubPane, showPivots, effectiveSignalKey, isLight]);
 
   // Build Option Premium 5-Min Chart
   useEffect(() => {
     const container = optContainerRef.current;
     if (!container || !seriesData || chartMode === 'underlying') return;
 
+    const isMobile = window.innerWidth < 640;
     const chartBg = isLight ? '#FAFAFA' : '#0B0F0E';
     const textCol = isLight ? '#374151' : '#94A3B8';
     const gridCol = isLight ? '#E5E7EB' : 'rgba(148, 163, 184, 0.06)';
@@ -709,13 +742,13 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
         background: { color: chartBg },
         textColor: textCol,
         fontFamily: 'JetBrains Mono, Inter, sans-serif',
-        fontSize: 11,
+        fontSize: isMobile ? 9.5 : 11,
       },
       grid: {
         vertLines: { color: gridCol },
         horzLines: { color: gridCol },
       },
-      rightPriceScale: { borderColor: borderCol },
+      rightPriceScale: { borderColor: borderCol, minimumWidth: isMobile ? 48 : 62 },
       timeScale: {
         borderColor: borderCol,
         timeVisible: true,
@@ -762,16 +795,18 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     }
 
     // Locked Price Lines & Markers (Entry, Target 1, Target 2, Stop Loss Hit) ONLY when a locked signal exists
-    if (effectiveSignal && seriesData.optionBars.length > 0) {
-      optCandles.setMarkers(buildSignalMarkers(effectiveSignal, seriesData.optionBars, true));
-      applySignalPriceLines(optCandles, effectiveSignal, seriesData.optionBars, true, isLight);
+    const activeSig = effectiveSignalRef.current;
+    if (activeSig && seriesData.optionBars.length > 0) {
+      optCandles.setMarkers(buildSignalMarkers(activeSig, seriesData.optionBars, true));
+      applySignalPriceLines(optCandles, activeSig, seriesData.optionBars, true, isLight);
     }
 
     const barCount = seriesData.optionBars.length;
-    if (barCount > 65) {
+    const visibleBars = isMobile ? 38 : 65;
+    if (barCount > visibleBars) {
       optChart.timeScale().setVisibleLogicalRange({
-        from: barCount - 65,
-        to: barCount + 4,
+        from: barCount - visibleBars,
+        to: barCount + (isMobile ? 3 : 4),
       });
     } else {
       optChart.timeScale().fitContent();
@@ -790,7 +825,7 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
       optChartRef.current = null;
       optCandleSeriesRef.current = null;
     };
-  }, [seriesData, chartMode, effectiveSignal, isLight, showOptionVwap]);
+  }, [seriesData, chartMode, effectiveSignalKey, isLight, showOptionVwap]);
 
   const liveOptionRate = useMemo(() => {
     if (effectiveSignal) return effectiveSignal.liveRate;
@@ -831,7 +866,7 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
       clearTimeout(timer);
       window.removeEventListener('resize', recomputeLines);
     };
-  }, [boxPos, isZoomedOut, chartMode, recomputeLines]);
+  }, [boxPos, isZoomedOut, mobileBoxExpanded, chartMode, recomputeLines]);
 
   const handleBoxPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -947,12 +982,20 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
       ref={modalRef}
       className="fixed inset-0 z-[60] flex flex-col bg-gray-100 text-gray-900 dark:bg-[#0B0F0E] dark:text-slate-100"
     >
-      {/* Classic Full-Screen Chart Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-300 bg-white px-3 py-2.5 shadow-xs dark:border-[#1f2b27] dark:bg-[#131a18] sm:px-5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2">
+      {/* Compact Mobile-First Full-Screen Chart Toolbar (max 2 tight rows on phone!) */}
+      <div className="flex flex-col gap-1.5 border-b border-gray-300 bg-white px-2.5 py-2 shadow-xs dark:border-[#1f2b27] dark:bg-[#131a18] sm:px-5 sm:py-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Go back"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-gray-100 text-gray-800 hover:bg-gray-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:hidden"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
             <span
-              className={`rounded px-2 py-0.5 text-xs font-extrabold ${
+              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold sm:px-2 sm:text-xs ${
                 boxDisplay.callPut === 'CE'
                   ? 'bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400'
                   : 'bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400'
@@ -960,12 +1003,21 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
             >
               {boxDisplay.callPut}
             </span>
-            <h2 className="font-display text-base font-extrabold text-gray-900 dark:text-white sm:text-lg">
+            <h2 className="font-display truncate text-sm font-extrabold text-gray-900 dark:text-white sm:text-lg">
               {boxDisplay.scriptName}
             </h2>
             {liveTicker && (
+              <span className="font-mono-num text-xs font-extrabold text-gray-900 dark:text-white sm:hidden">
+                {isUsdRef ? '$' : ''}
+                {formatNumber(
+                  liveTicker.price,
+                  isUsdRef ? usdDecimals : liveTicker.segment === 'MCX' ? 0 : 2
+                )}
+              </span>
+            )}
+            {liveTicker && (
               <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                className={`hidden rounded px-1.5 py-0.5 text-[10px] font-bold uppercase sm:inline ${
                   liveTicker.isMarketOpen
                     ? 'bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-400'
                     : 'bg-gray-200 text-gray-600 dark:bg-slate-800 dark:text-slate-400'
@@ -975,13 +1027,13 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
               </span>
             )}
             {boxDisplay.isTodayExpiry && (
-              <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                Today Expiry
+              <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-bold text-white sm:text-[10px]">
+                Today Exp
               </span>
             )}
             {boxDisplay.signalType && (
               <span
-                className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
+                className={`hidden rounded px-2 py-0.5 text-[10px] font-extrabold sm:inline ${
                   boxDisplay.signalType === "Rahul's Ind 1"
                     ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300'
                     : 'bg-cyan-100 text-cyan-700 dark:bg-cyan-500/20 dark:text-cyan-300'
@@ -992,8 +1044,28 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
             )}
           </div>
 
+          {/* Mobile right action icons */}
+          <div className="flex shrink-0 items-center gap-1 lg:hidden">
+            <button
+              type="button"
+              aria-label={isNativeFs ? 'Exit full screen' : 'Enter full screen'}
+              onClick={() => void toggleBrowserFullscreen(modalRef.current).then(setIsNativeFs)}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+            >
+              {isNativeFs ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            </button>
+            <button
+              type="button"
+              aria-label="Close chart"
+              onClick={onClose}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-300 bg-red-50 text-red-700 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
           {liveTicker && (
-            <div className="classic-subtle flex flex-wrap items-center gap-2 rounded-lg px-2.5 py-1 text-xs">
+            <div className="classic-subtle hidden flex-wrap items-center gap-2 rounded-lg px-2.5 py-1 text-xs sm:flex">
               <span className="text-gray-500 dark:text-slate-400">
                 {isUsdRef ? 'Spot:' : 'Spot/Fut:'}
               </span>
@@ -1042,43 +1114,43 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
               )}
             </div>
           )}
+        </div>
 
+        {/* Single-line scrollable compact controls on mobile */}
+        <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 sm:flex-wrap sm:gap-1.5 sm:overflow-visible sm:pb-0">
           {!effectiveSignal && !isUsdRef && (
-            <div className="inline-flex rounded-lg border border-gray-300 bg-gray-100 p-0.5 text-[11px] dark:border-slate-700 dark:bg-slate-900">
+            <div className="inline-flex shrink-0 rounded-md border border-gray-300 bg-gray-100 p-0.5 text-[10px] dark:border-slate-700 dark:bg-slate-900 sm:rounded-lg sm:text-[11px]">
               <button
                 type="button"
                 onClick={() => setSideForTicker('CE')}
-                className={`rounded-md px-2 py-0.5 font-bold ${
+                className={`rounded px-1.5 py-0.5 font-bold sm:rounded-md sm:px-2 ${
                   activeSide === 'CE'
                     ? 'bg-green-600 text-white'
                     : 'text-gray-600 dark:text-slate-400'
                 }`}
               >
-                ATM CE
+                CE
               </button>
               <button
                 type="button"
                 onClick={() => setSideForTicker('PE')}
-                className={`rounded-md px-2 py-0.5 font-bold ${
+                className={`rounded px-1.5 py-0.5 font-bold sm:rounded-md sm:px-2 ${
                   activeSide === 'PE'
                     ? 'bg-red-600 text-white'
                     : 'text-gray-600 dark:text-slate-400'
                 }`}
               >
-                ATM PE
+                PE
               </button>
             </div>
           )}
-        </div>
 
-        {/* Mode + Indicators + Checklist + Close */}
-        <div className="flex flex-wrap items-center gap-1.5">
           {!isUsdRef && (
-            <div className="inline-flex rounded-lg border border-gray-300 bg-gray-100 p-0.5 text-[11px] font-bold dark:border-slate-700 dark:bg-slate-900">
+            <div className="inline-flex shrink-0 rounded-md border border-gray-300 bg-gray-100 p-0.5 text-[10px] font-bold dark:border-slate-700 dark:bg-slate-900 sm:rounded-lg sm:text-[11px]">
               <button
                 type="button"
                 onClick={() => setChartMode('split')}
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 sm:rounded-md sm:px-2.5 sm:py-1 ${
                   chartMode === 'split'
                     ? 'bg-white text-gray-900 shadow-xs dark:bg-slate-700 dark:text-white'
                     : 'text-gray-500 dark:text-slate-400'
@@ -1089,75 +1161,74 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
               <button
                 type="button"
                 onClick={() => setChartMode('underlying')}
-                className={`rounded-md px-2.5 py-1 ${
+                className={`rounded px-2 py-0.5 sm:rounded-md sm:px-2.5 sm:py-1 ${
                   chartMode === 'underlying'
                     ? 'bg-white text-gray-900 shadow-xs dark:bg-slate-700 dark:text-white'
                     : 'text-gray-500 dark:text-slate-400'
                 }`}
               >
-                Underlying
+                Spot
               </button>
               <button
                 type="button"
                 onClick={() => setChartMode('option')}
-                className={`rounded-md px-2.5 py-1 ${
+                className={`rounded px-2 py-0.5 sm:rounded-md sm:px-2.5 sm:py-1 ${
                   chartMode === 'option'
                     ? 'bg-white text-gray-900 shadow-xs dark:bg-slate-700 dark:text-white'
                     : 'text-gray-500 dark:text-slate-400'
                 }`}
               >
-                Option
+                Opt
               </button>
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleAllLines}
+            className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-extrabold transition sm:rounded-lg sm:px-2.5 sm:py-1 sm:text-[11px] ${
+              anyLinesVisible
+                ? 'border-emerald-500 bg-emerald-500 text-slate-950'
+                : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+            }`}
+            title="Indicator effects always stay active; toggle lines on/off"
+          >
+            {anyLinesVisible ? 'Hide' : 'Lines'}
+          </button>
+          {(
+            [
+              ['ST', showSuperTrend, setShowSuperTrend],
+              ['EMA', showEma, setShowEma],
+              ['VWAP', showVwap, setShowVwap],
+              ['BB/KC', showBbKc, setShowBbKc],
+              ['ADX/RSI', showSubPane, setShowSubPane],
+              ['CPR', showPivots, setShowPivots],
+              ...(isUsdRef ? [] : ([['OVWAP', showOptionVwap, setShowOptionVwap]] as Array<[string, boolean, React.Dispatch<React.SetStateAction<boolean>>]>)),
+            ] as Array<[string, boolean, React.Dispatch<React.SetStateAction<boolean>>]>
+          ).map(([lbl, active, setter]) => (
             <button
+              key={lbl}
               type="button"
-              onClick={toggleAllLines}
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
-                anyLinesVisible
-                  ? 'border-emerald-500 bg-emerald-500 text-slate-950'
-                  : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+              onClick={() => setter((v) => !v)}
+              className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition sm:rounded-lg sm:px-2 sm:py-1 sm:text-[11px] ${
+                active
+                  ? 'border-gray-700 bg-gray-800 text-white dark:border-slate-500 dark:bg-slate-700'
+                  : 'border-gray-300 bg-white text-gray-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400'
               }`}
-              title="Indicator effects always stay active; toggle lines on/off"
             >
-              {anyLinesVisible ? 'Hide Lines' : 'Show Lines'}
+              {lbl}
             </button>
-            {(
-              [
-                ['ST', showSuperTrend, setShowSuperTrend],
-                ['EMA 9/21', showEma, setShowEma],
-                ['VWAP', showVwap, setShowVwap],
-                ['BB/KC', showBbKc, setShowBbKc],
-                ['ADX/RSI', showSubPane, setShowSubPane],
-                ['CPR/ORB', showPivots, setShowPivots],
-                ...(isUsdRef ? [] : ([['Opt VWAP', showOptionVwap, setShowOptionVwap]] as Array<[string, boolean, React.Dispatch<React.SetStateAction<boolean>>]>)),
-              ] as Array<[string, boolean, React.Dispatch<React.SetStateAction<boolean>>]>
-            ).map(([lbl, active, setter]) => (
-              <button
-                key={lbl}
-                type="button"
-                onClick={() => setter((v) => !v)}
-                className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
-                  active
-                    ? 'border-gray-700 bg-gray-800 text-white dark:border-slate-500 dark:bg-slate-700'
-                    : 'border-gray-300 bg-white text-gray-400 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-500'
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
+          ))}
 
           {effectiveSignal && (
             <button
               type="button"
               aria-label="Toggle 5-Point Checklist"
               onClick={() => setShowChecklist((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-lg border border-green-600/40 bg-green-50 px-2.5 py-1.5 text-[11px] font-bold text-green-700 hover:bg-green-100 dark:border-green-500/40 dark:bg-green-500/15 dark:text-green-400"
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-green-600/40 bg-green-50 px-2 py-0.5 text-[10px] font-bold text-green-700 hover:bg-green-100 dark:border-green-500/40 dark:bg-green-500/15 dark:text-green-400 sm:rounded-lg sm:px-2.5 sm:py-1.5 sm:text-[11px]"
             >
-              <Layers className="h-3.5 w-3.5" />
+              <Layers className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+              <span className="sm:hidden">5-Pt</span>
               <span className="hidden sm:inline">5-Pt Checklist</span>
             </button>
           )}
@@ -1166,37 +1237,37 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
             type="button"
             aria-label={isNativeFs ? 'Exit full screen' : 'Enter full screen'}
             onClick={() => void toggleBrowserFullscreen(modalRef.current).then(setIsNativeFs)}
-            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+            className="hidden shrink-0 items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300 lg:inline-flex"
             title={isNativeFs ? 'Exit full screen' : 'Expand full screen'}
           >
             {isNativeFs ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            <span className="hidden md:inline">{isNativeFs ? 'Exit FS' : 'Full Screen'}</span>
+            <span>{isNativeFs ? 'Exit FS' : 'Full Screen'}</span>
           </button>
 
           <button
             type="button"
             aria-label="Close chart"
             onClick={onClose}
-            className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300"
+            className="hidden shrink-0 items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300 lg:inline-flex"
           >
             <X className="h-4 w-4" />
-            <span className="hidden sm:inline">Close</span>
+            <span>Close</span>
           </button>
         </div>
       </div>
 
-      {/* Live Indicator Status Strip */}
+      {/* Live Indicator Status Strip (compact single scrollable line on mobile) */}
       {latestSnap && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] text-gray-700 dark:border-slate-800 dark:bg-[#0F151F] dark:text-slate-300 sm:px-4">
-          <span className="font-mono-num">
-            <span className="font-bold text-[#d97706] dark:text-[#fbbf24]">ADX(14):</span>{' '}
+        <div className="no-scrollbar flex flex-nowrap items-center gap-x-2.5 overflow-x-auto whitespace-nowrap border-b border-gray-200 bg-gray-50 px-2.5 py-1 text-[10px] text-gray-700 dark:border-slate-800 dark:bg-[#0F151F] dark:text-slate-300 sm:flex-wrap sm:gap-x-3 sm:gap-y-1 sm:px-4 sm:py-1.5 sm:text-[11px]">
+          <span className="font-mono-num shrink-0">
+            <span className="font-bold text-[#d97706] dark:text-[#fbbf24]">ADX:</span>{' '}
             <strong>{latestSnap.adx.toFixed(1)}</strong>{' '}
-            <span className="text-[10px] text-gray-500 dark:text-slate-400">
+            <span className="hidden text-[10px] text-gray-500 dark:text-slate-400 sm:inline">
               (+DI {latestSnap.diPlus.toFixed(1)} / -DI {latestSnap.diMinus.toFixed(1)})
             </span>
           </span>
-          <span className="font-mono-num">
-            <span className="font-bold text-[#a855f7]">RSI(14):</span>{' '}
+          <span className="font-mono-num shrink-0">
+            <span className="font-bold text-[#a855f7]">RSI:</span>{' '}
             <strong
               className={
                 latestSnap.rsi > 60
@@ -1209,22 +1280,22 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
               {latestSnap.rsi.toFixed(1)}
             </strong>
           </span>
-          <span className="font-mono-num">
-            <span className="font-bold text-[#0891b2] dark:text-[#22d3ee]">9 EMA:</span>{' '}
+          <span className="font-mono-num shrink-0">
+            <span className="font-bold text-[#0891b2] dark:text-[#22d3ee]">E9:</span>{' '}
             <strong>{formatNumber(latestSnap.ema9, 1)}</strong>
           </span>
-          <span className="font-mono-num">
-            <span className="font-bold text-[#9333ea] dark:text-[#c084fc]">21 EMA:</span>{' '}
+          <span className="font-mono-num shrink-0">
+            <span className="font-bold text-[#9333ea] dark:text-[#c084fc]">E21:</span>{' '}
             <strong>{formatNumber(latestSnap.ema21, 1)}</strong>
           </span>
-          <span className="font-mono-num">
+          <span className="font-mono-num shrink-0">
             <span className="font-bold text-[#d97706] dark:text-[#facc15]">
               {seriesData?.vwapLabel}:
             </span>{' '}
             <strong>{formatNumber(latestSnap.vwap, 1)}</strong>
           </span>
           {seriesData?.pivots && (
-            <span className="font-mono-num hidden sm:inline text-gray-500 dark:text-slate-400">
+            <span className="font-mono-num hidden shrink-0 text-gray-500 dark:text-slate-400 sm:inline">
               CPR TC {formatNumber(seriesData.pivots.tc, 1)} / BC {formatNumber(seriesData.pivots.bc, 1)} • PDH {formatNumber(seriesData.pivots.pdh, 1)} / PDL {formatNumber(seriesData.pivots.pdl, 1)}
             </span>
           )}
@@ -1308,15 +1379,16 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
                 : 'h-full'
             }`}
           >
-            <div className="classic-card pointer-events-none absolute left-3 top-2 z-10 flex items-center gap-2 rounded-lg px-2.5 py-1 text-[11px]">
+            <div className="classic-card pointer-events-none absolute left-2 top-1.5 z-10 flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[10px] sm:left-3 sm:top-2 sm:gap-2 sm:rounded-lg sm:px-2.5 sm:py-1 sm:text-[11px]">
               <span className="font-extrabold text-gray-900 dark:text-white">
-                ATM Option Chart: {boxDisplay.scriptName} {boxDisplay.strikeLabel}
+                <span className="hidden sm:inline">ATM Option Chart: </span>
+                {boxDisplay.strikeLabel}
               </span>
               <span className="font-mono-num font-extrabold text-green-700 dark:text-green-400">
                 ₹{formatNumber(liveOptionRate, 2)}
               </span>
               {showOptionVwap && (
-                <span className="text-gray-500 dark:text-slate-400">• Option VWAP</span>
+                <span className="hidden text-gray-500 dark:text-slate-400 sm:inline">• Opt VWAP</span>
               )}
             </div>
             <div ref={optContainerRef} className="h-full w-full" />
@@ -1385,8 +1457,38 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
           </svg>
         )}
 
+        {/* Compact Mobile Toggle Pill when collapsed so candles stay wide open */}
+        {!isUsdRef && !mobileBoxExpanded && (
+          <button
+            type="button"
+            onClick={() => setMobileBoxExpanded(true)}
+            className={`absolute left-2 top-2 z-30 inline-flex items-center gap-1.5 rounded-lg border bg-white/95 px-2.5 py-1 text-[10px] font-extrabold shadow-lg backdrop-blur-md dark:bg-[#0d1417]/95 sm:hidden ${
+              boxDisplay.callPut === 'CE'
+                ? 'border-emerald-500/75 text-emerald-700 dark:text-emerald-300'
+                : 'border-red-500/75 text-red-700 dark:text-red-300'
+            }`}
+          >
+            <span>{boxDisplay.callPut}</span>
+            <span className="font-mono-num text-gray-900 dark:text-white">
+              {boxDisplay.entry !== null ? `E ₹${formatNumber(boxDisplay.entry, 0)}` : 'Waiting'}
+            </span>
+            {effectiveSignal && (
+              <span
+                className={`font-mono-num ${
+                  boxDisplay.pnl >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {formatInr(boxDisplay.pnl, true)}
+              </span>
+            )}
+            <span className="text-gray-400">▾</span>
+          </button>
+        )}
+
         {/* Compact, Sleek, Hover-Zoom Movable Suggestion Box (LOCKED Entry/Targets/SL) */}
-        {!isUsdRef && (
+        {!isUsdRef && mobileBoxExpanded && (
         <div
           ref={boxRef}
           onPointerDown={handleBoxPointerDown}
@@ -1473,6 +1575,18 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
               </div>
 
               <div className="flex shrink-0 items-center gap-0.5 text-gray-400 dark:text-slate-500">
+                <button
+                  type="button"
+                  aria-label="Minimize trade card"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMobileBoxExpanded(false);
+                  }}
+                  className="rounded p-0.5 text-gray-500 hover:bg-gray-200 dark:text-slate-400 dark:hover:bg-slate-700 sm:hidden"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
                 {isZoomedOut ? (
                   <ZoomIn className="h-3.5 w-3.5 text-emerald-500" />
                 ) : (

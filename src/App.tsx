@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Bell,
@@ -35,7 +35,7 @@ import { ToastAlerts } from './components/ToastAlerts';
 import { LoginPage } from './components/LoginPage';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { formatNumber } from './utils/format';
-import { authFetch, clearAuthToken, getAuthToken } from './utils/auth';
+import { apiUrl, authFetch, clearAuthToken, getAuthToken } from './utils/auth';
 import { initFirebaseAnalytics, signOutFirebase } from './lib/firebase';
 import {
   loadFirestoreBundle,
@@ -48,7 +48,12 @@ import {
   subscribeToWebPush,
   unsubscribeFromWebPush,
 } from './lib/webPush';
-import { apiUrl } from './utils/auth';
+import {
+  ROUTE_PATHS,
+  buildChartPath,
+  parseAppRoute,
+  tabToRoutePath,
+} from './utils/routes';
 
 export function App() {
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
@@ -246,12 +251,69 @@ export function App() {
     }
   }, [theme]);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('NOTIFICATION');
+  const initialRoute = useMemo(
+    () => parseAppRoute(window.location.pathname, window.location.search),
+    []
+  );
+  const [activeTab, setActiveTab] = useState<NavTab>(initialRoute.tab);
+  const [isHomeRoute, setIsHomeRoute] = useState<boolean>(initialRoute.view === 'HOME');
   const [segmentFilter, setSegmentFilter] = useState<'ALL' | SegmentType>('ALL');
   const [typeFilter, setTypeFilter] = useState<'ALL' | IndicatorEngineType>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialRoute.view === 'SETTINGS');
   const [tabsMaximized, setTabsMaximized] = useState(false);
+
+  const workspaceRef = useRef<HTMLElement | null>(null);
+  const historyDepthRef = useRef<number>(0);
+  const lastBasePathRef = useRef<string>(
+    initialRoute.view === 'CHART' ||
+      initialRoute.view === 'SETTINGS' ||
+      initialRoute.view === 'CHANGE_PASSWORD'
+      ? ROUTE_PATHS.HOME
+      : initialRoute.path
+  );
+  const pendingChartRouteRef = useRef<{ scriptId: string | null; signalId: string | null } | null>(
+    initialRoute.view === 'CHART'
+      ? { scriptId: initialRoute.chartScriptId, signalId: initialRoute.chartSignalId }
+      : null
+  );
+
+  const scrollToWorkspace = useCallback((smooth = true) => {
+    window.requestAnimationFrame(() => {
+      const el = workspaceRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY - 64;
+      window.scrollTo({
+        top: Math.max(0, top),
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+    });
+  }, []);
+
+  const scrollToTop = useCallback((smooth = true) => {
+    window.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+  }, []);
+
+  const pushRoute = useCallback((path: string, replace = false) => {
+    const current = window.location.pathname + window.location.search;
+    if (current === path) return;
+    if (replace) {
+      window.history.replaceState({ appRoute: path }, '', path);
+    } else {
+      window.history.pushState({ appRoute: path }, '', path);
+      historyDepthRef.current += 1;
+    }
+  }, []);
+
+  // Normalize "/" -> "/home" on initial load
+  useEffect(() => {
+    if (window.location.pathname === '/' || window.location.pathname === '') {
+      window.history.replaceState({ appRoute: ROUTE_PATHS.HOME }, '', ROUTE_PATHS.HOME);
+    }
+    if (initialRoute.view === 'CHANGE_PASSWORD') {
+      setChangePwdOpen(true);
+    }
+  }, [initialRoute.view]);
 
   useEffect(() => {
     if (!tabsMaximized) return;
@@ -275,6 +337,153 @@ export function App() {
   const [selectedMassageSignal, setSelectedMassageSignal] = useState<TradeSignal | null>(null);
   const [selectedTickerId, setSelectedTickerId] = useState<string | null>(null);
   const [selectedSearchItem, setSelectedSearchItem] = useState<UniversalSearchItem | null>(null);
+
+  const navigateToHome = useCallback(
+    (smooth = true) => {
+      setSelectedSearchItem(null);
+      setSelectedSignalId(null);
+      setSelectedMassageSignal(null);
+      setSelectedTickerId(null);
+      setSettingsOpen(false);
+      setChangePwdOpen(false);
+      setTabsMaximized(false);
+      setActiveTab('NOTIFICATION');
+      setIsHomeRoute(true);
+      lastBasePathRef.current = ROUTE_PATHS.HOME;
+      pushRoute(ROUTE_PATHS.HOME);
+      scrollToTop(smooth);
+    },
+    [pushRoute, scrollToTop]
+  );
+
+  const navigateToTab = useCallback(
+    (tab: NavTab, shouldScroll = true) => {
+      const path = tabToRoutePath(tab);
+      setSelectedSearchItem(null);
+      setSelectedSignalId(null);
+      setSelectedMassageSignal(null);
+      setSelectedTickerId(null);
+      setSettingsOpen(false);
+      setChangePwdOpen(false);
+      setActiveTab(tab);
+      setIsHomeRoute(false);
+      lastBasePathRef.current = path;
+      pushRoute(path);
+      if (shouldScroll) {
+        scrollToWorkspace(true);
+      }
+    },
+    [pushRoute, scrollToWorkspace]
+  );
+
+  const closeOverlayAndGoBack = useCallback(
+    (clearState: () => void) => {
+      clearState();
+      const parsed = parseAppRoute(window.location.pathname, window.location.search);
+      const isOverlayPath =
+        parsed.view === 'CHART' ||
+        parsed.view === 'SETTINGS' ||
+        parsed.view === 'CHANGE_PASSWORD';
+      if (isOverlayPath) {
+        if (historyDepthRef.current > 0) {
+          window.history.back();
+        } else {
+          const fallback = lastBasePathRef.current || ROUTE_PATHS.HOME;
+          pushRoute(fallback, true);
+          const fbParsed = parseAppRoute(fallback);
+          setActiveTab(fbParsed.tab);
+          setIsHomeRoute(fbParsed.view === 'HOME');
+        }
+      }
+    },
+    [pushRoute]
+  );
+
+  // Sync browser/OS Back & Forward button with app screens & modals
+  useEffect(() => {
+    const onPopState = () => {
+      const r = parseAppRoute(window.location.pathname, window.location.search);
+      if (r.view === 'CHART') {
+        setSettingsOpen(false);
+        setChangePwdOpen(false);
+        setTabsMaximized(false);
+        if (r.chartSignalId) {
+          setSelectedSignalId(r.chartSignalId);
+          setSelectedTickerId(null);
+        } else {
+          setSelectedSignalId(null);
+          setSelectedMassageSignal(null);
+          setSelectedTickerId(r.chartScriptId || dashboardScriptId);
+        }
+        return;
+      }
+      if (r.view === 'SETTINGS') {
+        setSelectedSearchItem(null);
+        setSelectedSignalId(null);
+        setSelectedMassageSignal(null);
+        setSelectedTickerId(null);
+        setChangePwdOpen(false);
+        setSettingsOpen(true);
+        return;
+      }
+      if (r.view === 'CHANGE_PASSWORD') {
+        setSelectedSearchItem(null);
+        setSelectedSignalId(null);
+        setSelectedMassageSignal(null);
+        setSelectedTickerId(null);
+        setSettingsOpen(false);
+        setChangePwdOpen(true);
+        return;
+      }
+      // Returning to a base page (/home, /tips, /over, /daily, /msgs)
+      setSelectedSearchItem(null);
+      setSelectedSignalId(null);
+      setSelectedMassageSignal(null);
+      setSelectedTickerId(null);
+      setSettingsOpen(false);
+      setChangePwdOpen(false);
+      setActiveTab(r.tab);
+      setIsHomeRoute(r.view === 'HOME');
+      lastBasePathRef.current = r.path;
+      if (r.view === 'HOME') {
+        scrollToTop(true);
+      } else {
+        scrollToWorkspace(true);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [dashboardScriptId, scrollToTop, scrollToWorkspace]);
+
+  // Honor direct deep links (/tips, /over, /daily, /msgs, /chart/...) once data loads
+  useEffect(() => {
+    if (!snapshot) return;
+    if (pendingChartRouteRef.current) {
+      const target = pendingChartRouteRef.current;
+      pendingChartRouteRef.current = null;
+      if (target.signalId) {
+        setSelectedSignalId(target.signalId);
+      } else if (target.scriptId) {
+        const match = snapshot.tickers.find(
+          (t) =>
+            t.id.toLowerCase() === target.scriptId?.toLowerCase() ||
+            t.displayName.toLowerCase() === target.scriptId?.toLowerCase()
+        );
+        setSelectedTickerId(match?.id ?? snapshot.tickers[0]?.id ?? 'GOLDM');
+      } else {
+        setSelectedTickerId(dashboardScriptId);
+      }
+      return;
+    }
+    if (
+      initialRoute.view === 'TIPS' ||
+      initialRoute.view === 'OVER' ||
+      initialRoute.view === 'DAILY' ||
+      initialRoute.view === 'MSGS'
+    ) {
+      scrollToWorkspace(false);
+    }
+  }, [Boolean(snapshot), initialRoute.view, dashboardScriptId, scrollToWorkspace]);
 
   const allSignals = useMemo(() => {
     if (!snapshot) return [];
@@ -408,6 +617,7 @@ export function App() {
     setSelectedTickerId(null);
     setSelectedMassageSignal(null);
     setSelectedSignalId(sig.id);
+    pushRoute(buildChartPath(sig.scriptId, sig.id));
   };
 
   const handleOpenTickerFull = (t: TickerQuote) => {
@@ -416,6 +626,7 @@ export function App() {
     setSelectedSignalId(null);
     setSelectedMassageSignal(null);
     setSelectedTickerId(t.id);
+    pushRoute(buildChartPath(t.id, null));
   };
 
   const handleOpenMassage = (msg: MassageEntry) => {
@@ -425,12 +636,16 @@ export function App() {
     if (msg.signalSnapshot) {
       setSelectedSignalId(msg.signalSnapshot.id);
       setSelectedMassageSignal(msg.signalSnapshot);
+      pushRoute(buildChartPath(msg.scriptId, msg.signalSnapshot.id));
     } else {
       setSelectedSignalId(null);
       setSelectedMassageSignal(null);
       setSelectedTickerId(msg.scriptId);
+      pushRoute(buildChartPath(msg.scriptId, null));
     }
   };
+
+  const isChartOpen = Boolean(activeSelectedSignal || activeSelectedTicker || selectedSearchItem);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -450,7 +665,7 @@ export function App() {
         pushBusy={pushBusy}
         onTogglePush={() => void handleTogglePush()}
         onSearchChange={setSearchQuery}
-        onJumpToNotifications={() => setActiveTab('NOTIFICATION')}
+        onJumpToNotifications={() => navigateToTab('NOTIFICATION', true)}
         onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
         onToggleFeedMode={() =>
           void setFeedMode(
@@ -466,8 +681,14 @@ export function App() {
             },
           })
         }
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenChangePassword={() => setChangePwdOpen(true)}
+        onOpenSettings={() => {
+          setSettingsOpen(true);
+          pushRoute(ROUTE_PATHS.SETTINGS);
+        }}
+        onOpenChangePassword={() => {
+          setChangePwdOpen(true);
+          pushRoute(ROUTE_PATHS.CHANGE_PASSWORD);
+        }}
         onLogout={() => void handleLogout()}
         onTriggerScan={() => void triggerScan()}
         onSelectSearchItem={(item) => {
@@ -482,6 +703,7 @@ export function App() {
           setSelectedMassageSignal(null);
           setSelectedTickerId(null);
           setSelectedSearchItem(item);
+          pushRoute(buildChartPath(item.symbol, null));
         }}
       />
 
@@ -489,16 +711,22 @@ export function App() {
         {/* Image-3 Left Vertical Icon Navigation Rail (Desktop) */}
         <SidebarNav
           activeTab={activeTab}
+          isHomeActive={isHomeRoute}
+          isChartOpen={isChartOpen}
           theme={theme}
-          onSelectTab={setActiveTab}
+          onGoHome={() => navigateToHome(true)}
+          onSelectTab={(tab) => navigateToTab(tab, true)}
           onOpenFullChart={() => {
             if (dashboardTicker) handleOpenTickerFull(dashboardTicker);
           }}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => {
+            setSettingsOpen(true);
+            pushRoute(ROUTE_PATHS.SETTINGS);
+          }}
           onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
         />
 
-        <main className="mx-auto min-w-0 flex-1 max-w-[1600px] space-y-3 px-2.5 pb-20 pt-3 sm:space-y-4 sm:px-5 sm:py-4 lg:pb-4">
+        <main className="mx-auto min-w-0 flex-1 max-w-[1600px] space-y-3 px-2.5 pb-24 pt-3 sm:space-y-4 sm:px-5 sm:py-4 lg:pb-4">
           {snapshot.feedMode === 'LIVE_HYBRID' &&
             snapshot.tradingStatus &&
             (snapshot.tradingStatus.isTradingHoliday ||
@@ -507,10 +735,10 @@ export function App() {
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
                 <span>
                   {snapshot.tradingStatus.ind2BlockReason ||
-                    "Rahul's Ind 2 suggestions run strictly 9:00 AM – 11:30 PM IST (no suggestions on holidays)."}
+                    "Rahul's Ind 1, Ind 2 & all suggestions run strictly 9:00 AM – 11:30 PM IST (no suggestions on weekends/holidays)."}
                 </span>
                 <span className="font-mono-num shrink-0 text-[10px] font-bold opacity-80">
-                  Ind 2 Window: {snapshot.tradingStatus.ind2WindowLabel}
+                  Signal Window: {snapshot.tradingStatus.ind2WindowLabel}
                 </span>
               </div>
             )}
@@ -605,17 +833,18 @@ export function App() {
 
           {/* 3. Lower Multi-Panel Workspace: Tips Tab | CONTRACT OVER | Daily Position | Massages */}
           <section
+            ref={workspaceRef}
             className={
               tabsMaximized
                 ? 'fixed inset-0 z-50 flex flex-col gap-3 overflow-y-auto bg-gray-50 p-3 dark:bg-[#0b0f0e] sm:p-5'
-                : 'space-y-3'
+                : 'scroll-mt-16 space-y-3'
             }
           >
             <div className="classic-card flex flex-col justify-between gap-2.5 rounded-xl p-2 sm:p-2.5 xl:flex-row xl:items-center">
               <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('NOTIFICATION')}
+                  onClick={() => navigateToTab('NOTIFICATION', true)}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-3.5 ${
                     activeTab === 'NOTIFICATION'
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
@@ -637,7 +866,7 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab('CONTRACT_OVER')}
+                  onClick={() => navigateToTab('CONTRACT_OVER', true)}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-3.5 ${
                     activeTab === 'CONTRACT_OVER'
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
@@ -659,7 +888,7 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab('DAILY_POSITION')}
+                  onClick={() => navigateToTab('DAILY_POSITION', true)}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-3.5 ${
                     activeTab === 'DAILY_POSITION'
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
@@ -681,7 +910,7 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab('MASSAGES')}
+                  onClick={() => navigateToTab('MASSAGES', true)}
                   className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-extrabold transition sm:gap-2 sm:px-3.5 ${
                     activeTab === 'MASSAGES'
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
@@ -811,7 +1040,7 @@ export function App() {
           item={selectedSearchItem}
           signal={universalMatchedSignal}
           theme={theme}
-          onClose={() => setSelectedSearchItem(null)}
+          onClose={() => closeOverlayAndGoBack(() => setSelectedSearchItem(null))}
         />
       )}
 
@@ -823,11 +1052,13 @@ export function App() {
           allTickers={snapshot.tickers}
           openSignals={snapshot.openSignals}
           theme={theme}
-          onClose={() => {
-            setSelectedSignalId(null);
-            setSelectedMassageSignal(null);
-            setSelectedTickerId(null);
-          }}
+          onClose={() =>
+            closeOverlayAndGoBack(() => {
+              setSelectedSignalId(null);
+              setSelectedMassageSignal(null);
+              setSelectedTickerId(null);
+            })
+          }
         />
       )}
 
@@ -835,7 +1066,7 @@ export function App() {
       {settingsOpen && (
         <SettingsModal
           settings={snapshot.settings}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => closeOverlayAndGoBack(() => setSettingsOpen(false))}
           onSave={saveSettings}
           onReset={resetSettings}
         />
@@ -845,7 +1076,7 @@ export function App() {
       {changePwdOpen && (
         <ChangePasswordModal
           loginId={authLoginId}
-          onClose={() => setChangePwdOpen(false)}
+          onClose={() => closeOverlayAndGoBack(() => setChangePwdOpen(false))}
         />
       )}
 

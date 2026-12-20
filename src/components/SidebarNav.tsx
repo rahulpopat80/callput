@@ -16,7 +16,10 @@ export type NavTab = 'NOTIFICATION' | 'CONTRACT_OVER' | 'DAILY_POSITION' | 'MASS
 
 interface SidebarNavProps {
   activeTab: NavTab;
+  isHomeActive?: boolean;
+  isChartOpen?: boolean;
   theme: ThemeMode;
+  onGoHome?: () => void;
   onSelectTab: (tab: NavTab) => void;
   onOpenFullChart: () => void;
   onOpenSettings: () => void;
@@ -25,7 +28,10 @@ interface SidebarNavProps {
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({
   activeTab,
+  isHomeActive = false,
+  isChartOpen = false,
   theme,
+  onGoHome,
   onSelectTab,
   onOpenFullChart,
   onOpenSettings,
@@ -42,6 +48,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       onClick={onClick}
       title={label}
       aria-label={label}
+      aria-current={active ? 'page' : undefined}
       className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
         active
           ? 'bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
@@ -61,7 +68,9 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-bold transition ${
+      aria-label={label}
+      aria-current={active ? 'page' : undefined}
+      className={`flex min-h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-bold transition active:scale-95 ${
         active
           ? 'text-emerald-600 dark:text-emerald-400'
           : 'text-gray-500 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white'
@@ -83,32 +92,32 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       <aside className="hidden w-16 shrink-0 flex-col items-center justify-between border-r border-gray-300 bg-white py-4 dark:border-[#1f2b27] dark:bg-[#101514] lg:flex">
         <div className="flex flex-col items-center gap-3">
           {navBtn(
-            activeTab === 'NOTIFICATION',
-            'Dashboard & Tips Tab',
+            isHomeActive && !isChartOpen,
+            'Home Dashboard',
             <LayoutDashboard className="h-5 w-5" />,
-            () => onSelectTab('NOTIFICATION')
+            () => (onGoHome ? onGoHome() : onSelectTab('NOTIFICATION'))
           )}
           {navBtn(
-            activeTab === 'CONTRACT_OVER',
+            !isHomeActive && !isChartOpen && activeTab === 'CONTRACT_OVER',
             'CONTRACT OVER History',
             <History className="h-5 w-5" />,
             () => onSelectTab('CONTRACT_OVER')
           )}
           {navBtn(
-            activeTab === 'DAILY_POSITION',
+            !isHomeActive && !isChartOpen && activeTab === 'DAILY_POSITION',
             'Daily Position Ledger',
             <CalendarDays className="h-5 w-5" />,
             () => onSelectTab('DAILY_POSITION')
           )}
           {navBtn(
-            activeTab === 'MASSAGES',
+            !isHomeActive && !isChartOpen && activeTab === 'MASSAGES',
             'Massages (1-Day Archive)',
             <MessageSquare className="h-5 w-5" />,
             () => onSelectTab('MASSAGES')
           )}
           <div className="my-1 h-px w-8 bg-gray-200 dark:bg-[#1f2b27]" />
           {navBtn(
-            false,
+            isChartOpen,
             'Open Full-Screen Chart',
             <LineChart className="h-5 w-5" />,
             onOpenFullChart
@@ -123,7 +132,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
 
         <div className="flex flex-col items-center gap-3">
           {navBtn(
-            false,
+            !isHomeActive && !isChartOpen && activeTab === 'NOTIFICATION',
             'Jump to Tips Tab',
             <Bell className="h-5 w-5" />,
             () => onSelectTab('NOTIFICATION')
@@ -144,34 +153,34 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       {/* Mobile & Tablet Fixed Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-gray-300 bg-white/95 px-1.5 pb-[max(env(safe-area-inset-bottom),6px)] pt-1 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur-md dark:border-[#1f2b27] dark:bg-[#101514]/95 lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-gray-300 bg-white/95 px-1 pb-[max(env(safe-area-inset-bottom),6px)] pt-1 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] backdrop-blur-md dark:border-[#1f2b27] dark:bg-[#101514]/95 lg:hidden"
       >
         {mobileBtn(
-          activeTab === 'NOTIFICATION',
+          !isChartOpen && activeTab === 'NOTIFICATION',
           'Tips',
           <Bell className="h-4 w-4" />,
           () => onSelectTab('NOTIFICATION')
         )}
         {mobileBtn(
-          activeTab === 'CONTRACT_OVER',
+          !isChartOpen && activeTab === 'CONTRACT_OVER',
           'Over',
           <History className="h-4 w-4" />,
           () => onSelectTab('CONTRACT_OVER')
         )}
         {mobileBtn(
-          activeTab === 'DAILY_POSITION',
+          !isChartOpen && activeTab === 'DAILY_POSITION',
           'Daily',
           <CalendarDays className="h-4 w-4" />,
           () => onSelectTab('DAILY_POSITION')
         )}
         {mobileBtn(
-          activeTab === 'MASSAGES',
+          !isChartOpen && activeTab === 'MASSAGES',
           'Msgs',
           <MessageSquare className="h-4 w-4" />,
           () => onSelectTab('MASSAGES')
         )}
         {mobileBtn(
-          false,
+          isChartOpen,
           'Chart',
           <LineChart className="h-4 w-4" />,
           onOpenFullChart

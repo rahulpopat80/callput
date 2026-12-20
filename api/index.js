@@ -1848,39 +1848,39 @@ function getHolidayInfo(nowMs = Date.now()) {
     holidayName
   };
 }
-function isInd2SignalWindowOpen(nowMs = Date.now()) {
+function isAllSignalsWindowOpen(nowMs = Date.now()) {
   const ist = getIstParts(nowMs);
   const holiday = getHolidayInfo(nowMs);
   if (holiday.isWeekend) {
     return {
       allowed: false,
-      reason: "Weekend (Market Closed) \u2014 No Rahul\u2019s Ind 2 suggestions today"
+      reason: "Weekend (Market Closed) \u2014 No Rahul\u2019s Ind 1, Ind 2 or other suggestions today"
     };
   }
   if (holiday.isHoliday) {
     return {
       allowed: false,
-      reason: `Trading Holiday (${holiday.holidayName}) \u2014 No suggestions today`
+      reason: `Trading Holiday (${holiday.holidayName}) \u2014 No Rahul\u2019s Ind 1, Ind 2 or other suggestions today`
     };
   }
   if (ist.minutesOfDay < IND2_WINDOW_START_MINUTES || ist.minutesOfDay > IND2_WINDOW_END_MINUTES) {
     return {
       allowed: false,
-      reason: "Rahul's Ind 2 suggestions & notifications run strictly 9:00 AM \u2013 11:30 PM IST"
+      reason: "Rahul's Ind 1, Ind 2 & all suggestions run strictly 9:00 AM \u2013 11:30 PM IST"
     };
   }
   return { allowed: true, reason: null };
 }
 function getTradingSessionStatus(nowMs = Date.now()) {
   const holiday = getHolidayInfo(nowMs);
-  const ind2 = isInd2SignalWindowOpen(nowMs);
+  const windowStatus = isAllSignalsWindowOpen(nowMs);
   return {
     isTradingHoliday: holiday.isHoliday,
     holidayName: holiday.holidayName,
     isWeekend: holiday.isWeekend,
-    isInd2WindowOpen: ind2.allowed,
+    isInd2WindowOpen: windowStatus.allowed,
     ind2WindowLabel: "09:00 AM \u2013 11:30 PM IST",
-    ind2BlockReason: ind2.reason
+    ind2BlockReason: windowStatus.reason
   };
 }
 
@@ -3976,7 +3976,7 @@ var SignalEngine = class {
         }
         const existingCountForScript = this.store.openSignals.filter((s) => s.scriptId === script.id).length + this.store.contractOverSignals.filter((s) => s.scriptId === script.id).length;
         if (existingCountForScript >= 2) continue;
-        if (settings.execution.feedMode !== "ACTIVE_SIMULATOR" && !isInd2SignalWindowOpen(curBar.time * 1e3).allowed) {
+        if (settings.execution.feedMode !== "ACTIVE_SIMULATOR" && !isAllSignalsWindowOpen(curBar.time * 1e3).allowed) {
           continue;
         }
         const sig = this.evaluateBarsForSignal(script, subBars, settings, curBar.time * 1e3, true);
@@ -4100,6 +4100,9 @@ var SignalEngine = class {
             continue;
           }
           if (i - lastFiredIdx < cooldown) continue;
+          if (settings.execution.feedMode !== "ACTIVE_SIMULATOR" && !isAllSignalsWindowOpen(curBar.time * 1e3).allowed) {
+            continue;
+          }
           const sig1 = evaluateAiDigitalAtClosedBar(
             script,
             bars,
@@ -4152,6 +4155,10 @@ var SignalEngine = class {
       if (mcxStatus.isUsDataAlertActive) return null;
     }
     let firstCreated = null;
+    const allSignalsAllowed = settings.execution.feedMode === "ACTIVE_SIMULATOR" || isAllSignalsWindowOpen(nowMs).allowed;
+    if (!allSignalsAllowed) {
+      return null;
+    }
     if (settings.aiDigital.enabled && state.bars.length >= 26) {
       const closedIdx = state.bars.length - 2;
       const closedBar = state.bars[closedIdx];
@@ -4191,9 +4198,8 @@ var SignalEngine = class {
         }
       }
     }
-    const ind2Allowed = settings.execution.feedMode === "ACTIVE_SIMULATOR" || isInd2SignalWindowOpen(nowMs).allowed;
     const lastBar = state.bars[state.bars.length - 1];
-    if (ind2Allowed && this.lastSignalBarByScript.get(scriptId) !== lastBar.time) {
+    if (this.lastSignalBarByScript.get(scriptId) !== lastBar.time) {
       const sig2 = this.evaluateBarsForSignal(state.script, state.bars, settings, nowMs, false);
       if (sig2) {
         const dup2 = this.store.openSignals.find(
@@ -4667,7 +4673,7 @@ var SignalEngine = class {
     const todayKey = getIstParts(Date.now()).dateKey;
     if (ist.dateKey !== todayKey) return;
     const settings = this.getSettings();
-    if (settings.execution.feedMode !== "ACTIVE_SIMULATOR" && sig.signalType === "Rahul's Ind 2" && kind === "NEW_SIGNAL" && !isInd2SignalWindowOpen(nowMs).allowed) {
+    if (settings.execution.feedMode !== "ACTIVE_SIMULATOR" && kind === "NEW_SIGNAL" && !isAllSignalsWindowOpen(nowMs).allowed) {
       return;
     }
     if (kind === "NEW_SIGNAL") {

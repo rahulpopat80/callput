@@ -22,6 +22,7 @@ import {
   formatShortTime,
 } from '../utils/format';
 import { useNowTick } from '../hooks/useNowTick';
+import { estimateTgtPoints, formatTgtPointsValue } from '../utils/tgtPoints';
 
 interface NotificationTableProps {
   signals: TradeSignal[];
@@ -171,13 +172,14 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
           {openOnly.map((sig) => {
             const isCe = sig.callPut === 'CE';
             const isProfit = sig.pnl >= 0;
+            const tgtEst = estimateTgtPoints(sig);
             return (
               <div
                 key={sig.id}
                 onClick={() => onSelectSignal(sig)}
                 className={`classic-card cursor-pointer rounded-xl p-3.5 transition ${
                   sig.pinned
-                    ? 'ring-2 ring-gray-500/60 dark:ring-slate-400/50'
+                    ? 'ring-2 ring-emerald-500/60 dark:ring-emerald-400/50'
                     : 'hover:border-gray-400 dark:hover:border-slate-600'
                 }`}
               >
@@ -185,17 +187,26 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
+                      aria-label={sig.pinned ? `Unpin ${sig.scriptName}` : `Pin ${sig.scriptName} to top`}
+                      aria-pressed={sig.pinned}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
+                        e.preventDefault();
                         onTogglePin(sig.id);
                       }}
-                      className="rounded-md p-1 text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                      title="Pin to top"
+                      className={`-ml-2 -my-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition active:scale-95 ${
+                        sig.pinned
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                          : 'text-gray-600 hover:bg-gray-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                      }`}
+                      title={sig.pinned ? 'Unpin from top' : 'Pin to top'}
                     >
                       {sig.pinned ? (
-                        <CheckSquare className="h-4 w-4 text-gray-900 dark:text-white" />
+                        <CheckSquare className="h-6 w-6" />
                       ) : (
-                        <Square className="h-4 w-4 text-gray-400 dark:text-slate-500" />
+                        <Square className="h-6 w-6 text-gray-400 dark:text-slate-500" />
                       )}
                     </button>
                     <span
@@ -260,7 +271,7 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
                   </button>
                 </div>
 
-                <div className="mt-2.5 grid grid-cols-3 gap-2 text-center">
+                <div className="mt-2.5 grid grid-cols-2 gap-2 text-center">
                   <div className="classic-subtle rounded-lg p-2">
                     <div className="text-[10px] text-gray-500 dark:text-slate-400">Entry / Live</div>
                     <div className="font-mono-num text-xs font-bold text-gray-900 dark:text-white">
@@ -268,6 +279,26 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
                         {formatNumber(sig.entry, 2)}
                       </span>{' '}
                       → {formatNumber(sig.liveRate, 2)}
+                    </div>
+                  </div>
+                  <div
+                    className="classic-subtle rounded-lg p-2"
+                    title={tgtEst.logicSummary}
+                  >
+                    <div className="text-[10px] text-gray-500 dark:text-slate-400">
+                      TGT Points ({tgtEst.confidence})
+                    </div>
+                    <div
+                      className={`font-mono-num text-xs font-extrabold ${
+                        tgtEst.confidence === 'Exit'
+                          ? 'text-red-600 dark:text-red-400'
+                          : tgtEst.confidence === 'High'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {formatTgtPointsValue(tgtEst.expectedPts, sig.segment)} pts{' '}
+                      <span className="text-[10px] font-semibold opacity-80">({tgtEst.driver})</span>
                     </div>
                   </div>
                   <div className="classic-subtle rounded-lg p-2">
@@ -328,8 +359,8 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
           mobileLayout === 'table' || isMaximized ? 'block' : 'hidden md:block'
         } classic-card overflow-hidden rounded-xl ${isMaximized ? 'flex-1 overflow-y-auto' : ''}`}
       >
-        <div className="w-full overflow-x-hidden">
-          <table className="w-full border-collapse text-left text-[10.5px] leading-snug">
+        <div className="w-full overflow-x-auto lg:overflow-x-hidden">
+          <table className="w-full min-w-[980px] border-collapse text-left text-[10.5px] leading-snug lg:min-w-0">
             <thead>
               <tr className="classic-thead text-[9.5px] font-bold uppercase tracking-tight">
                 <th className="px-1.5 py-2">Date</th>
@@ -343,6 +374,12 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
                 <th className="px-1.5 py-2">Narration</th>
                 <th className="px-1 py-2 text-center">Pin</th>
                 <th className={`px-1.5 py-2 text-right ${ENTRY_TEXT_CLASS}`}>Entry</th>
+                <th
+                  className="px-1.5 py-2 text-right text-emerald-700 dark:text-emerald-400"
+                  title="Logic-based expected points capture (R:R, Conviction %, Checklist, ATR & Live Momentum)"
+                >
+                  TGT Points
+                </th>
                 <th className="px-1.5 py-2 text-right">Live</th>
                 <th className="px-1.5 py-2 text-right">P/L</th>
                 <th className="px-1.5 py-2 text-right">Tgt-1</th>
@@ -358,6 +395,7 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
                 const isCe = sig.callPut === 'CE';
                 const isProfit = sig.pnl >= 0;
                 const narration = formatNarration(sig);
+                const tgtEst = estimateTgtPoints(sig);
                 return (
                   <tr
                     key={sig.id}
@@ -439,26 +477,63 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
                       </div>
                     </td>
                     <td
-                      className="px-1 py-2 text-center"
+                      className="px-1 py-1 text-center"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onMouseDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
+                        e.preventDefault();
                         onTogglePin(sig.id);
                       }}
                     >
                       <button
                         type="button"
-                        className="inline-flex items-center justify-center rounded p-0.5 transition hover:bg-gray-200 dark:hover:bg-slate-700"
+                        aria-label={sig.pinned ? `Unpin ${sig.scriptName}` : `Pin ${sig.scriptName} to top`}
+                        aria-pressed={sig.pinned}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          onTogglePin(sig.id);
+                        }}
+                        className={`inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg transition active:scale-95 md:min-h-[28px] md:min-w-[28px] ${
+                          sig.pinned
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            : 'hover:bg-gray-200 dark:hover:bg-slate-700'
+                        }`}
                         title={sig.pinned ? 'Unpin from top' : 'Check to keep at top'}
                       >
                         {sig.pinned ? (
-                          <CheckSquare className="h-3.5 w-3.5 text-gray-900 dark:text-white" />
+                          <CheckSquare className="h-5 w-5 md:h-4 md:w-4" />
                         ) : (
-                          <Square className="h-3.5 w-3.5 text-gray-400 hover:text-gray-700 dark:text-slate-500 dark:hover:text-slate-300" />
+                          <Square className="h-5 w-5 text-gray-400 hover:text-gray-700 dark:text-slate-500 dark:hover:text-slate-300 md:h-4 md:w-4" />
                         )}
                       </button>
                     </td>
                     <td className={`px-1.5 py-2 text-right font-bold ${ENTRY_TEXT_CLASS}`}>
                       {formatNumber(sig.entry, 2)}
+                    </td>
+                    <td
+                      className="px-1.5 py-2 text-right"
+                      title={tgtEst.logicSummary}
+                    >
+                      <div
+                        className={`font-extrabold leading-tight ${
+                          tgtEst.confidence === 'Exit'
+                            ? 'text-red-600 dark:text-red-400'
+                            : tgtEst.confidence === 'High'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : tgtEst.confidence === 'Mod'
+                                ? 'text-amber-700 dark:text-amber-300'
+                                : 'text-gray-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {formatTgtPointsValue(tgtEst.expectedPts, sig.segment)}
+                      </div>
+                      <div className="text-[8.5px] font-semibold text-gray-500 dark:text-slate-400">
+                        {tgtEst.driver} • {tgtEst.rrLabel}
+                      </div>
                     </td>
                     <td className="px-1.5 py-2 text-right font-bold text-gray-900 dark:text-white">
                       {formatNumber(sig.liveRate, 2)}
@@ -524,7 +599,7 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
             </tbody>
             <tfoot>
               <tr className="border-t-2 border-gray-300 bg-gray-100 font-bold text-gray-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-                <td colSpan={12} className="px-2 py-2.5 text-right text-[11px] uppercase">
+                <td colSpan={13} className="px-2 py-2.5 text-right text-[11px] uppercase">
                   TOTAL P/L ({openOnly.length} Open • Tips Tab)
                 </td>
                 <td

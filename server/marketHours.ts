@@ -57,7 +57,7 @@ export const INDIAN_TRADING_HOLIDAYS: Record<string, string> = {
   '2027-12-25': 'Christmas',
 };
 
-// Rahul's Ind 2 allowed suggestion & notification window (IST): 09:00 AM – 11:30 PM
+// Allowed suggestion & notification window (IST): 09:00 AM – 11:30 PM for Rahul's Ind 1, Ind 2 & all engines
 export const IND2_WINDOW_START_MINUTES = 9 * 60; // 09:00 IST
 export const IND2_WINDOW_END_MINUTES = 23 * 60 + 30; // 23:30 IST
 
@@ -79,13 +79,13 @@ export function getHolidayInfo(nowMs = Date.now()): {
 }
 
 /**
- * Checks whether Rahul's Ind 2 is allowed to emit MCX, Equity, or Option
- * suggestions & notifications at the given timestamp:
+ * Checks whether Rahul's Ind 1, Ind 2, and all other engines are allowed to emit
+ * MCX, Equity, or Option suggestions & notifications at the given timestamp:
  * - Blocked on weekends (Saturday & Sunday)
  * - Blocked on Indian trading holidays
  * - Allowed strictly between 09:00 AM IST and 11:30 PM IST
  */
-export function isInd2SignalWindowOpen(nowMs = Date.now()): {
+export function isAllSignalsWindowOpen(nowMs = Date.now()): {
   allowed: boolean;
   reason: string | null;
 } {
@@ -95,33 +95,36 @@ export function isInd2SignalWindowOpen(nowMs = Date.now()): {
   if (holiday.isWeekend) {
     return {
       allowed: false,
-      reason: 'Weekend (Market Closed) — No Rahul’s Ind 2 suggestions today',
+      reason: 'Weekend (Market Closed) — No Rahul’s Ind 1, Ind 2 or other suggestions today',
     };
   }
   if (holiday.isHoliday) {
     return {
       allowed: false,
-      reason: `Trading Holiday (${holiday.holidayName}) — No suggestions today`,
+      reason: `Trading Holiday (${holiday.holidayName}) — No Rahul’s Ind 1, Ind 2 or other suggestions today`,
     };
   }
   if (ist.minutesOfDay < IND2_WINDOW_START_MINUTES || ist.minutesOfDay > IND2_WINDOW_END_MINUTES) {
     return {
       allowed: false,
-      reason: "Rahul's Ind 2 suggestions & notifications run strictly 9:00 AM – 11:30 PM IST",
+      reason: "Rahul's Ind 1, Ind 2 & all suggestions run strictly 9:00 AM – 11:30 PM IST",
     };
   }
   return { allowed: true, reason: null };
 }
 
+// Backwards-compatible alias
+export const isInd2SignalWindowOpen = isAllSignalsWindowOpen;
+
 export function getTradingSessionStatus(nowMs = Date.now()): TradingSessionStatus {
   const holiday = getHolidayInfo(nowMs);
-  const ind2 = isInd2SignalWindowOpen(nowMs);
+  const windowStatus = isAllSignalsWindowOpen(nowMs);
   return {
     isTradingHoliday: holiday.isHoliday,
     holidayName: holiday.holidayName,
     isWeekend: holiday.isWeekend,
-    isInd2WindowOpen: ind2.allowed,
+    isInd2WindowOpen: windowStatus.allowed,
     ind2WindowLabel: '09:00 AM – 11:30 PM IST',
-    ind2BlockReason: ind2.reason,
+    ind2BlockReason: windowStatus.reason,
   };
 }
