@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { Clock, ExternalLink, History } from 'lucide-react';
 import { TradeSignal } from '../../shared/types';
+import { isContractOverResult } from '../../shared/tipsRules';
 import {
   ENTRY_TEXT_CLASS,
   formatInr,
@@ -37,9 +38,9 @@ export const ContractOverTable: React.FC<ContractOverTableProps> = ({
   const nowMs = useNowTick(15000);
   const sortedSignals = useMemo(
     () =>
-      [...signals].sort(
-        (a, b) => (b.closedAt ?? b.createdAt) - (a.closedAt ?? a.createdAt)
-      ),
+      signals
+        .filter((s) => isContractOverResult(s.result))
+        .sort((a, b) => (b.closedAt ?? b.createdAt) - (a.closedAt ?? a.createdAt)),
     [signals]
   );
   const totalPnl = sortedSignals.reduce((sum, s) => sum + getContractOverPnl(s), 0);
@@ -52,7 +53,7 @@ export const ContractOverTable: React.FC<ContractOverTableProps> = ({
           CONTRACT OVER History Empty
         </h3>
         <p className="mt-1 max-w-md text-xs text-gray-500 dark:text-slate-400">
-          Signals that reach “Tgt -1 Achieve”, “Tgt -2 Achieve”, or “SL Hit” automatically move here and stay saved for {retentionDays} days before automatic cleanup.
+          Signals move here only after “Tgt -2 Achieve” or “SL Hit” and stay saved for {retentionDays} days before automatic cleanup.
         </p>
       </div>
     );

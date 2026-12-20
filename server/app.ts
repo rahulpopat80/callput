@@ -6,6 +6,7 @@ import {
   SignalEventPacket,
   TickUpdatePacket,
 } from '../shared/types.ts';
+import { isContractOverResult, isOpenForTipsTab } from '../shared/tipsRules.ts';
 import { DEFAULT_SETTINGS } from './defaults.ts';
 import {
   changePassword,
@@ -331,6 +332,7 @@ app.post('/api/store/hydrate', requireAuth, ensureMarketMiddleware, (req, res) =
       execution: {
         ...DEFAULT_SETTINGS.execution,
         ...incoming.execution,
+        onTarget1Behavior: 'TRAIL_TO_TGT2',
         tickIntervalMs: Math.min(250, Math.max(200, incoming.execution?.tickIntervalMs ?? 200)),
       },
       scripts:
@@ -343,15 +345,32 @@ app.post('/api/store/hydrate', requireAuth, ensureMarketMiddleware, (req, res) =
   }
 
   if (Array.isArray(body.openSignals) && body.openSignals.length > 0 && store.openSignals.length === 0) {
-    store.openSignals = body.openSignals;
+    store.openSignals = body.openSignals.filter((s: { result?: string }) =>
+      s && typeof s === 'object' && isOpenForTipsTab({ result: (s.result ?? 'OPEN') as 'OPEN' })
+    );
     changed = true;
   }
   if (Array.isArray(body.contractOverSignals) && body.contractOverSignals.length > 0) {
-    const existingIds = new Set(store.contractOverSignals.map((s) => s.id));
+    const existingOverIds = new Set(store.contractOverSignals.map((s) => s.id));
+    const existingOpenIds = new Set(store.openSignals.map((s) => s.id));
     for (const s of body.contractOverSignals) {
-      if (s && s.id && !existingIds.has(s.id)) {
-        store.contractOverSignals.push(s);
-        existingIds.add(s.id);
+      if (!s || !s.id) continue;
+      if (isContractOverResult(s.result)) {
+        if (!existingOverIds.has(s.id)) {
+          store.contractOverSignals.push(s);
+          existingOverIds.add(s.id);
+          changed = true;
+        }
+      } else if (s.result === 'Tgt -1 Achieve' && !existingOpenIds.has(s.id) && !existingOverIds.has(s.id)) {
+        // Legacy Tgt-1 entry stays in Tips Tab until SL Hit or Tgt -2 Achieve
+        store.openSignals.push({
+          ...s,
+          t1Hit: true,
+          result: 'OPEN',
+          closedAt: undefined,
+          suggestion: s.suggestion || `Tgt-1 Hit • Hold for Target-2 (₹${s.target2})`,
+        });
+        existingOpenIds.add(s.id);
         changed = true;
       }
     }
@@ -546,6 +565,7 @@ app.put('/api/settings', requireAuth, ensureMarketMiddleware, (req, res) => {
     execution: {
       ...DEFAULT_SETTINGS.execution,
       ...incoming.execution,
+      onTarget1Behavior: 'TRAIL_TO_TGT2',
       tickIntervalMs: Math.min(250, Math.max(200, incoming.execution?.tickIntervalMs ?? 200)),
     },
     scripts:

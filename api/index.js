@@ -2,6 +2,22 @@
 import express from "express";
 import cors from "cors";
 
+// shared/tipsRules.ts
+function isContractOverResult(result) {
+  return result === "SL Hit" || result === "Tgt -2 Achieve";
+}
+function isOpenForTipsTab(sig) {
+  return !isContractOverResult(sig.result);
+}
+function sortTipsSignals(signals) {
+  return [...signals].sort((a, b) => {
+    const aPinned = Boolean(a.pinned);
+    const bPinned = Boolean(b.pinned);
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    return b.createdAt - a.createdAt;
+  });
+}
+
 // server/defaults.ts
 var DEFAULT_SCRIPTS = [
   {
@@ -4769,10 +4785,7 @@ var SignalEngine = class {
     return sig;
   }
   getSortedOpenSignals() {
-    return [...this.store.openSignals].sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      return b.createdAt - a.createdAt;
-    });
+    return sortTipsSignals(this.store.openSignals.filter(isOpenForTipsTab));
   }
   computeBreadth() {
     const settings = this.getSettings();
@@ -4925,9 +4938,7 @@ var SignalEngine = class {
     return {
       tickers: this.getTickerQuotes(nowMs),
       openSignals: this.getSortedOpenSignals(),
-      contractOverSignals: [...this.store.contractOverSignals].sort(
-        (a, b) => (b.closedAt ?? b.createdAt) - (a.closedAt ?? a.createdAt)
-      ),
+      contractOverSignals: [...this.store.contractOverSignals].filter((s) => isContractOverResult(s.result)).sort((a, b) => (b.closedAt ?? b.createdAt) - (a.closedAt ?? a.createdAt)),
       dailyPositions: buildDailyPositions(this.store),
       massages: [...this.store.massages].sort((a, b) => b.createdAt - a.createdAt),
       accuracy: this.getAccuracy(),
@@ -5192,6 +5203,7 @@ app.post("/api/store/hydrate", requireAuth, ensureMarketMiddleware, (req, res) =
       execution: {
         ...DEFAULT_SETTINGS.execution,
         ...incoming.execution,
+        onTarget1Behavior: "TRAIL_TO_TGT2",
         tickIntervalMs: Math.min(250, Math.max(200, incoming.execution?.tickIntervalMs ?? 200))
       },
       scripts: Array.isArray(incoming.scripts) && incoming.scripts.length > 0 ? incoming.scripts : currentSettings.scripts
@@ -5200,15 +5212,31 @@ app.post("/api/store/hydrate", requireAuth, ensureMarketMiddleware, (req, res) =
     changed = true;
   }
   if (Array.isArray(body.openSignals) && body.openSignals.length > 0 && store.openSignals.length === 0) {
-    store.openSignals = body.openSignals;
+    store.openSignals = body.openSignals.filter(
+      (s) => s && typeof s === "object" && isOpenForTipsTab({ result: s.result ?? "OPEN" })
+    );
     changed = true;
   }
   if (Array.isArray(body.contractOverSignals) && body.contractOverSignals.length > 0) {
-    const existingIds = new Set(store.contractOverSignals.map((s) => s.id));
+    const existingOverIds = new Set(store.contractOverSignals.map((s) => s.id));
+    const existingOpenIds = new Set(store.openSignals.map((s) => s.id));
     for (const s of body.contractOverSignals) {
-      if (s && s.id && !existingIds.has(s.id)) {
-        store.contractOverSignals.push(s);
-        existingIds.add(s.id);
+      if (!s || !s.id) continue;
+      if (isContractOverResult(s.result)) {
+        if (!existingOverIds.has(s.id)) {
+          store.contractOverSignals.push(s);
+          existingOverIds.add(s.id);
+          changed = true;
+        }
+      } else if (s.result === "Tgt -1 Achieve" && !existingOpenIds.has(s.id) && !existingOverIds.has(s.id)) {
+        store.openSignals.push({
+          ...s,
+          t1Hit: true,
+          result: "OPEN",
+          closedAt: void 0,
+          suggestion: s.suggestion || `Tgt-1 Hit \u2022 Hold for Target-2 (\u20B9${s.target2})`
+        });
+        existingOpenIds.add(s.id);
         changed = true;
       }
     }
@@ -5387,6 +5415,7 @@ app.put("/api/settings", requireAuth, ensureMarketMiddleware, (req, res) => {
     execution: {
       ...DEFAULT_SETTINGS.execution,
       ...incoming.execution,
+      onTarget1Behavior: "TRAIL_TO_TGT2",
       tickIntervalMs: Math.min(250, Math.max(200, incoming.execution?.tickIntervalMs ?? 200))
     },
     scripts: Array.isArray(incoming.scripts) && incoming.scripts.length > 0 ? incoming.scripts : currentSettings.scripts

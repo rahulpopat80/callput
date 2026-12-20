@@ -13,6 +13,7 @@ import {
   Table as TableIcon,
 } from 'lucide-react';
 import { TradeSignal } from '../../shared/types';
+import { isOpenForTipsTab, sortTipsSignals } from '../../shared/tipsRules';
 import {
   ENTRY_TEXT_CLASS,
   formatInr,
@@ -53,15 +54,9 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [isMaximized]);
 
-  // Pinned (checked checkbox) ALWAYS stay on top; rest sorted newest entry first
+  // Pinned (checked checkbox) ALWAYS stay on top; new/unpinned entries appear after them (newest first)
   const openOnly = useMemo(
-    () =>
-      signals
-        .filter((s) => s.result === 'OPEN')
-        .sort((a, b) => {
-          if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-          return b.createdAt - a.createdAt;
-        }),
+    () => sortTipsSignals(signals.filter(isOpenForTipsTab)),
     [signals]
   );
   const totalPnl = openOnly.reduce((sum, s) => sum + (s.pnl || 0), 0);
@@ -401,7 +396,7 @@ export const NotificationTable: React.FC<NotificationTableProps> = ({
                     key={sig.id}
                     onClick={() => onSelectSignal(sig)}
                     className={`group cursor-pointer transition-colors hover:bg-gray-50 dark:hover:bg-slate-800/55 ${
-                      sig.pinned ? 'bg-gray-100/80 dark:bg-slate-800/40' : ''
+                      sig.pinned ? 'bg-emerald-50/70 dark:bg-emerald-950/25' : ''
                     }`}
                   >
                     <td className="px-1.5 py-2 text-gray-700 dark:text-slate-300">

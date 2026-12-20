@@ -16,6 +16,11 @@ import {
   TradeSignal,
 } from '../shared/types.ts';
 import {
+  isContractOverResult,
+  isOpenForTipsTab,
+  sortTipsSignals,
+} from '../shared/tipsRules.ts';
+import {
   analyzeScriptIndicators,
   computeExpiryForScript,
   getIstParts,
@@ -1242,10 +1247,7 @@ export class SignalEngine {
   }
 
   public getSortedOpenSignals(): TradeSignal[] {
-    return [...this.store.openSignals].sort((a, b) => {
-      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      return b.createdAt - a.createdAt;
-    });
+    return sortTipsSignals(this.store.openSignals.filter(isOpenForTipsTab));
   }
 
   public computeBreadth(): HeavyweightBreadth[] {
@@ -1425,9 +1427,9 @@ export class SignalEngine {
     return {
       tickers: this.getTickerQuotes(nowMs),
       openSignals: this.getSortedOpenSignals(),
-      contractOverSignals: [...this.store.contractOverSignals].sort(
-        (a, b) => (b.closedAt ?? b.createdAt) - (a.closedAt ?? a.createdAt)
-      ),
+      contractOverSignals: [...this.store.contractOverSignals]
+        .filter((s) => isContractOverResult(s.result))
+        .sort((a, b) => (b.closedAt ?? b.createdAt) - (a.closedAt ?? a.createdAt)),
       dailyPositions: buildDailyPositions(this.store),
       massages: [...this.store.massages].sort((a, b) => b.createdAt - a.createdAt),
       accuracy: this.getAccuracy(),

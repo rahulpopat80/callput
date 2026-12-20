@@ -669,31 +669,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       execution: { ...draft.execution, minChanceThreshold: v },
                     })
                 )}
-                <label className="classic-subtle flex flex-col gap-1 rounded-xl p-2.5">
+                <div className="classic-subtle flex flex-col gap-1 rounded-xl p-2.5">
                   <span className="text-[11px] font-semibold text-gray-700 dark:text-slate-300">
-                    On Target-1 Hit Behavior
+                    CONTRACT OVER Move Rule (Enforced)
                   </span>
-                  <select
-                    value={draft.execution.onTarget1Behavior}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        execution: {
-                          ...draft.execution,
-                          onTarget1Behavior: e.target.value as 'TRAIL_TO_TGT2' | 'CLOSE_ON_TGT1',
-                        },
-                      })
-                    }
-                    className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-bold text-gray-900 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                  >
-                    <option value="TRAIL_TO_TGT2">
-                      Book 50% &amp; Trail SL to Cost for Target-2 (Recommended)
-                    </option>
-                    <option value="CLOSE_ON_TGT1">
-                      Immediately Move to CONTRACT OVER as Tgt -1 Achieve
-                    </option>
-                  </select>
-                </label>
+                  <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                    Keep in Tips Tab after Target-1 • Move to CONTRACT OVER only on Target-2 Achieve or SL Hit
+                  </div>
+                </div>
               </div>
 
               {toggleField(

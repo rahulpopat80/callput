@@ -10,6 +10,11 @@ import {
   TickerQuote,
   TradeSignal,
 } from '../../shared/types';
+import {
+  isContractOverResult,
+  isOpenForTipsTab,
+  sortTipsSignals,
+} from '../../shared/tipsRules';
 import { playAlertChime } from '../utils/format';
 import { authFetch, wsUrl } from '../utils/auth';
 
@@ -48,7 +53,13 @@ export function useMarketStream(authToken: string | null) {
       const res = await authFetch('/api/snapshot');
       if (res.ok) {
         const data = (await res.json()) as DashboardSnapshot;
-        setSnapshot(data);
+        setSnapshot({
+          ...data,
+          openSignals: sortTipsSignals(data.openSignals.filter(isOpenForTipsTab)),
+          contractOverSignals: data.contractOverSignals.filter((s) =>
+            isContractOverResult(s.result)
+          ),
+        });
         soundEnabledRef.current = data.settings.execution.soundEnabled;
       }
     } catch {
@@ -111,7 +122,7 @@ export function useMarketStream(authToken: string | null) {
         return {
           ...prev,
           tickers: msg.tickers as TickerQuote[],
-          openSignals: nextOpen,
+          openSignals: sortTipsSignals(nextOpen.filter(isOpenForTipsTab)),
           accuracy: msg.accuracy as AccuracyMetrics,
           accuracyInd1: msg.accuracyInd1 as AccuracyMetrics,
           accuracyInd2: msg.accuracyInd2 as AccuracyMetrics,
@@ -196,7 +207,15 @@ export function useMarketStream(authToken: string | null) {
         try {
           const msg = JSON.parse(ev.data) as TickUpdatePacket | SignalEventPacket;
           if (msg.type === 'SNAPSHOT' && msg.snapshot) {
-            setSnapshot(msg.snapshot);
+            setSnapshot({
+              ...msg.snapshot,
+              openSignals: sortTipsSignals(
+                msg.snapshot.openSignals.filter(isOpenForTipsTab)
+              ),
+              contractOverSignals: msg.snapshot.contractOverSignals.filter((s) =>
+                isContractOverResult(s.result)
+              ),
+            });
             soundEnabledRef.current = msg.snapshot.settings.execution.soundEnabled;
           } else if (msg.type === 'TICK_BATCH') {
             applyTickBatch(msg);
@@ -213,10 +232,7 @@ export function useMarketStream(authToken: string | null) {
               ) {
                 return prev;
               }
-              const nextOpen = [newSig, ...prev.openSignals].sort((a, b) => {
-                if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-                return b.createdAt - a.createdAt;
-              });
+              const nextOpen = sortTipsSignals([newSig, ...prev.openSignals].filter(isOpenForTipsTab));
               return { ...prev, openSignals: nextOpen };
             });
             if (soundEnabledRef.current) playAlertChime('NEW');
@@ -280,11 +296,67 @@ export function useMarketStream(authToken: string | null) {
   }, [authToken, fetchSnapshot, pushToast]);
 
   const togglePin = useCallback(async (signalId: string) => {
-    const res = await authFetch(`/api/signals/${encodeURIComponent(signalId)}/pin`, {
-      method: 'POST',
+    let previousPinned: boolean | null = null;
+    setSnapshot((prev) => {
+      if (!prev) return prev;
+      const target = prev.openSignals.find((s) => s.id === signalId);
+      if (!target) return prev;
+      previousPinned = Boolean(target.pinned);
+      const nextOpen = sortTipsSignals(
+        prev.openSignals.map((s) =>
+          s.id === signalId ? { ...s, pinned: !s.pinned } : s
+        )
+      );
+      return { ...prev, openSignals: nextOpen };
     });
-    if (res.ok) {
-      await fetchSnapshot();
+
+    try {
+      const res = await authFetch(`/api/signals/${encodeURIComponent(signalId)}/pin`, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        const updated = (await res.json()) as TradeSignal;
+        if (updated && updated.id) {
+          setSnapshot((prev) => {
+            if (!prev) return prev;
+            const nextOpen = sortTipsSignals(
+              prev.openSignals.map((s) =>
+                s.id === updated.id ? { ...s, pinned: Boolean(updated.pinned) } : s
+              )
+            );
+            return { ...prev, openSignals: nextOpen };
+          });
+        }
+        await fetchSnapshot();
+      } else if (previousPinned !== null) {
+        const revert = previousPinned;
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            openSignals: sortTipsSignals(
+              prev.openSignals.map((s) =>
+                s.id === signalId ? { ...s, pinned: revert } : s
+              )
+            ),
+          };
+        });
+      }
+    } catch {
+      if (previousPinned !== null) {
+        const revert = previousPinned;
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            openSignals: sortTipsSignals(
+              prev.openSignals.map((s) =>
+                s.id === signalId ? { ...s, pinned: revert } : s
+              )
+            ),
+          };
+        });
+      }
     }
   }, [fetchSnapshot]);
 
