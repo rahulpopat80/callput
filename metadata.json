@@ -1,0 +1,5 @@
+{
+  "name": "Rahul's Call-Put Module",
+  "description": "Live trading intelligence dashboard for SENSEX, NIFTY50, BANK NIFTY, MCX commodities, and NSE options with real-time WebSocket ticks, indicator signals, and charts.",
+  "requestFramePermissions": []
+}

@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "concurrently \"tsx watch server/index.ts\" \"vite\"",
-    "dev:server": "tsx watch server/index.ts",
+    "dev": "tsx server/index.ts",
+    "dev:server": "tsx server/index.ts",
     "dev:client": "vite",
     "build": "vite build",
     "start": "tsx server/index.ts",

@@ -29,7 +29,7 @@ import { getIstParts, analyzeScriptIndicators } from './indicators.ts';
 import { MarketDataManager } from './marketData.ts';
 import { SignalEngine } from './signalEngine.ts';
 
-const PORT = Number(process.env.PORT || 3001);
+const PORT = Number(process.env.PORT || 3000);
 
 initAuth();
 let currentSettings: ModuleSettings = loadSettings();
@@ -319,14 +319,7 @@ app.post('/api/feed-mode', requireAuth, (req, res) => {
   res.json(snapshot);
 });
 
-// Serve production Vite build if present
-const distDir = path.resolve(process.cwd(), 'dist');
-if (fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
-  app.get('*', (_req, res) => {
-    res.sendFile(path.join(distDir, 'index.html'));
-  });
-}
+// Production static serving / dev Vite middleware is mounted in boot() after API routes
 
 wss.on('connection', (ws, req) => {
   try {
@@ -432,9 +425,30 @@ async function boot(): Promise<void> {
     }
   }, 60 * 60 * 1000);
 
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const useStaticDist = process.env.NODE_ENV === 'production';
+
+  if (useStaticDist && fs.existsSync(distDir)) {
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: false,
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(
-      `[Rahul's Call-Put Module] Server listening on http://localhost:${PORT} (Tick rate: ${currentSettings.execution.tickIntervalMs}ms)`
+      `[Rahul's Call-Put Module] Server listening on http://0.0.0.0:${PORT} (Tick rate: ${currentSettings.execution.tickIntervalMs}ms)`
     );
   });
 }
