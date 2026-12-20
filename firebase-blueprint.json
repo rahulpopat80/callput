@@ -1,0 +1,79 @@
+{
+  "databaseId": "call-put",
+  "projectId": "rahulcallput",
+  "entities": {
+    "AppState": {
+      "description": "Shared module settings, lifetime leaderboard summary, and sync metadata.",
+      "properties": {
+        "updatedAtMs": { "type": "number" },
+        "updatedBy": { "type": "string" },
+        "value": { "type": "object" }
+      }
+    },
+    "TradeSignal": {
+      "description": "Open and closed trading call-put signals with immutable entry/target/SL levels and hit candle timestamps.",
+      "properties": {
+        "id": { "type": "string" },
+        "signalType": { "type": "string" },
+        "scriptId": { "type": "string" },
+        "callPut": { "type": "string" },
+        "result": { "type": "string" },
+        "entry": { "type": "number" },
+        "target1": { "type": "number" },
+        "target2": { "type": "number" },
+        "sl": { "type": "number" },
+        "t1HitCandleTime": { "type": "number" },
+        "t2HitCandleTime": { "type": "number" },
+        "slHitCandleTime": { "type": "number" }
+      }
+    },
+    "DailyPosition": {
+      "description": "Daily aggregate trading summary indexed by YYYY-MM-DD sortKey.",
+      "properties": {
+        "date": { "type": "string" },
+        "sortKey": { "type": "string" },
+        "totalSuggestions": { "type": "number" },
+        "profitRs": { "type": "number" },
+        "lossRs": { "type": "number" },
+        "netPosition": { "type": "number" }
+      }
+    },
+    "MassageEntry": {
+      "description": "Same-day IST notification log entries.",
+      "properties": {
+        "id": { "type": "string" },
+        "istDateKey": { "type": "string" },
+        "kind": { "type": "string" },
+        "title": { "type": "string" },
+        "fullMessage": { "type": "string" }
+      }
+    },
+    "AllowedUser": {
+      "description": "Authorized user profile metadata for allowlisted Google sign-in accounts.",
+      "properties": {
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "uid": { "type": "string" },
+        "lastSignInAt": { "type": "number" }
+      }
+    },
+    "PushSubscription": {
+      "description": "Device Web Push subscription endpoints for background trading alerts.",
+      "properties": {
+        "id": { "type": "string" },
+        "endpoint": { "type": "string" },
+        "keys": { "type": "object" },
+        "userEmail": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      }
+    }
+  },
+  "firestore": {
+    "/app_state/{docId}": { "schema": "AppState" },
+    "/signals/{signalId}": { "schema": "TradeSignal" },
+    "/daily_positions/{sortKey}": { "schema": "DailyPosition" },
+    "/massages/{massageId}": { "schema": "MassageEntry" },
+    "/allowed_users/{userDocId}": { "schema": "AllowedUser" },
+    "/push_subscriptions/{subId}": { "schema": "PushSubscription" }
+  }
+}

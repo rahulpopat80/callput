@@ -616,3 +616,43 @@ export function getLifetimeBestSummary(): LifetimeBestSummary {
     lastUpdatedDate: ledger.lastUpdatedDate,
   };
 }
+
+export function getLifetimeLedgerRaw(): LifetimeLedgerFile {
+  return structuredClone(loadLifetimeLedger());
+}
+
+export function replaceLifetimeLedger(incoming: Partial<LifetimeLedgerFile>): void {
+  if (!incoming || typeof incoming !== 'object') return;
+  const current = loadLifetimeLedger();
+  const mergedIds = Array.from(
+    new Set([
+      ...current.recordedIds,
+      ...(Array.isArray(incoming.recordedIds) ? incoming.recordedIds : []),
+    ])
+  );
+  const mergedKeys = Array.from(
+    new Set([
+      ...(Array.isArray(current.recordedDedupKeys) ? current.recordedDedupKeys : []),
+      ...(Array.isArray(incoming.recordedDedupKeys) ? incoming.recordedDedupKeys : []),
+    ])
+  );
+  const mergedStats: Record<string, LifetimeScriptStat> = { ...current.stats };
+  if (incoming.stats && typeof incoming.stats === 'object') {
+    for (const [k, v] of Object.entries(incoming.stats)) {
+      if (!v || typeof v !== 'object') continue;
+      const existing = mergedStats[k];
+      if (!existing || (v.totalClosed ?? 0) >= existing.totalClosed) {
+        mergedStats[k] = v;
+      }
+    }
+  }
+  const next: LifetimeLedgerFile = {
+    recordedIds: mergedIds,
+    recordedDedupKeys: mergedKeys,
+    stats: mergedStats,
+    lastUpdatedDate: incoming.lastUpdatedDate || current.lastUpdatedDate,
+  };
+  cachedLifetime = next;
+  saveLifetimeLedger(next);
+}
+

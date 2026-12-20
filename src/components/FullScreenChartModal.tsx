@@ -4,7 +4,6 @@ import {
   IChartApi,
   ISeriesApi,
   LineStyle,
-  SeriesMarker,
   Time,
 } from 'lightweight-charts';
 import {
@@ -12,6 +11,8 @@ import {
   GripHorizontal,
   Layers,
   Lock,
+  Maximize2,
+  Minimize2,
   ShieldAlert,
   SplitSquareVertical,
   X,
@@ -35,6 +36,12 @@ import {
 } from '../utils/format';
 import { useNowTick } from '../hooks/useNowTick';
 import { authFetch } from '../utils/auth';
+import {
+  applySignalPriceLines,
+  buildSignalMarkers,
+  resolveSignalChartEvents,
+  toggleBrowserFullscreen,
+} from '../utils/chartMarkers';
 
 interface FullScreenChartModalProps {
   signal: TradeSignal | null;
@@ -47,11 +54,15 @@ interface FullScreenChartModalProps {
 
 type ChartMode = 'split' | 'underlying' | 'option';
 
-interface LineCoords {
-  p1: { x: number; y: number; visible: boolean };
-  p2: { x: number; y: number; visible: boolean };
-  boxAnchor1: { x: number; y: number };
-  boxAnchor2: { x: number; y: number };
+interface SignalOverlayLine {
+  key: 'entry' | 't1' | 't2' | 'sl';
+  label: string;
+  x: number;
+  y: number;
+  anchorX: number;
+  anchorY: number;
+  color: string;
+  dash?: string;
 }
 
 export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
@@ -111,6 +122,8 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
   }, [isUsdRef, chartMode]);
 
   // Movable + Click-to-Zoom-Out Suggestion Box State
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const [isNativeFs, setIsNativeFs] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [boxPos, setBoxPos] = useState<{ x: number; y: number }>({ x: 20, y: 14 });
@@ -143,7 +156,7 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
   const mainCandleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const optCandleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
 
-  const [lineCoords, setLineCoords] = useState<LineCoords | null>(null);
+  const [overlayLines, setOverlayLines] = useState<SignalOverlayLine[]>([]);
 
   const isLight = theme === 'light';
 
@@ -151,8 +164,13 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    const onFs = () => setIsNativeFs(Boolean(document.fullscreenElement));
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFs);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onFs);
+    };
   }, [onClose]);
 
   useEffect(() => {
@@ -186,8 +204,12 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     return () => clearInterval(t);
   }, [fetchChartData]);
 
-  // Compute live coordinates for the 2 SVG connecting lines
+  // Compute live SVG connecting lines for Entry, Target 1, Target 2, and Stop Loss Hit
   const recomputeLines = useCallback(() => {
+    if (!effectiveSignal) {
+      setOverlayLines([]);
+      return;
+    }
     const isOptOnly = chartMode === 'option';
     const chart = isOptOnly ? optChartRef.current : mainChartRef.current;
     const candleSeries = isOptOnly ? optCandleSeriesRef.current : mainCandleSeriesRef.current;
@@ -195,57 +217,18 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     const boxEl = boxRef.current;
     const chartEl = isOptOnly ? optContainerRef.current : mainContainerRef.current;
     if (!chart || !candleSeries || !stageEl || !boxEl || !chartEl || !seriesData) {
+      setOverlayLines([]);
       return;
     }
 
     const bars = isOptOnly ? seriesData.optionBars : seriesData.bars;
-    if (bars.length === 0) return;
-    const lastBar = bars[bars.length - 1];
-    const firstBar = bars[0];
-
-    const resolveExitTargetTime = (sig: TradeSignal): number | undefined => {
-      if (sig.result === 'Tgt -1 Achieve' && sig.t1HitAt) {
-        return Math.floor(sig.t1HitAt / 1000);
-      }
-      return sig.exitCandleTime;
-    };
-
-    const targetEntryTime =
-      effectiveSignal?.entryCandleTime ?? bars[Math.max(0, bars.length - 12)].time;
-    const clampedEntryTime = Math.max(firstBar.time, Math.min(lastBar.time, targetEntryTime));
-    const matchedEntryBar =
-      bars.reduce((prev, cur) =>
-        Math.abs(cur.time - clampedEntryTime) < Math.abs(prev.time - clampedEntryTime) ? cur : prev
-      ) ?? lastBar;
-    const rawEntryPrice = isOptOnly
-      ? (effectiveSignal?.entry ?? matchedEntryBar.close)
-      : (effectiveSignal?.entryCandlePrice ?? matchedEntryBar.close);
-    // Anchor entry dot directly onto the matched candle's wick/body range
-    const entryPrice = Math.max(matchedEntryBar.low, Math.min(matchedEntryBar.high, rawEntryPrice));
-
-    const targetExitTime =
-      (effectiveSignal ? resolveExitTargetTime(effectiveSignal) : undefined) ?? lastBar.time;
-    const clampedExitTime = Math.max(firstBar.time, Math.min(lastBar.time, targetExitTime));
-    const matchedExitBar =
-      bars.reduce((prev, cur) =>
-        Math.abs(cur.time - clampedExitTime) < Math.abs(prev.time - clampedExitTime) ? cur : prev
-      ) ?? lastBar;
-    // Anchor target dot onto candle High (above target candle), SL dot onto candle Low
-    const exitPrice =
-      effectiveSignal?.result === 'Tgt -1 Achieve' || effectiveSignal?.result === 'Tgt -2 Achieve'
-        ? matchedExitBar.high
-        : effectiveSignal?.result === 'SL Hit'
-          ? matchedExitBar.low
-          : isOptOnly
-            ? Math.max(matchedExitBar.low, Math.min(matchedExitBar.high, effectiveSignal?.liveRate ?? matchedExitBar.close))
-            : Math.max(matchedExitBar.low, Math.min(matchedExitBar.high, effectiveSignal?.exitCandlePrice ?? liveTicker?.price ?? matchedExitBar.close));
+    const events = resolveSignalChartEvents(effectiveSignal, bars, isOptOnly);
+    if (!events) {
+      setOverlayLines([]);
+      return;
+    }
 
     const ts = chart.timeScale();
-    const x1Raw = ts.timeToCoordinate(matchedEntryBar.time as Time);
-    const y1Raw = candleSeries.priceToCoordinate(entryPrice);
-    const x2Raw = ts.timeToCoordinate(matchedExitBar.time as Time);
-    const y2Raw = candleSeries.priceToCoordinate(exitPrice);
-
     const stageRect = stageEl.getBoundingClientRect();
     const chartRect = chartEl.getBoundingClientRect();
     const chartOffX = chartRect.left - stageRect.left;
@@ -257,39 +240,95 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
     const boxCenterX = relLeft + boxRect.width / 2;
     const boxCenterY = relTop + boxRect.height / 2;
 
-    const pickEdgeAnchor = (tx: number, ty: number, offsetSide: -1 | 1) => {
+    const pickEdgeAnchor = (tx: number, ty: number, offsetSlot: number) => {
       const dx = tx - boxCenterX;
       const dy = ty - boxCenterY;
       if (Math.abs(dx) > Math.abs(dy)) {
         return {
           x: dx < 0 ? relLeft : relLeft + boxRect.width,
-          y: Math.max(relTop + 14, Math.min(relTop + boxRect.height - 14, boxCenterY + offsetSide * 18)),
+          y: Math.max(relTop + 14, Math.min(relTop + boxRect.height - 14, boxCenterY + offsetSlot * 16)),
         };
       }
       return {
-        x: Math.max(relLeft + 24, Math.min(relLeft + boxRect.width - 24, boxCenterX + offsetSide * 28)),
+        x: Math.max(relLeft + 24, Math.min(relLeft + boxRect.width - 24, boxCenterX + offsetSlot * 24)),
         y: dy < 0 ? relTop : relTop + boxRect.height,
       };
     };
 
-    const p1 = {
-      x: x1Raw !== null ? chartOffX + x1Raw : 0,
-      y: y1Raw !== null ? chartOffY + y1Raw : 0,
-      visible: x1Raw !== null && y1Raw !== null,
-    };
-    const p2 = {
-      x: x2Raw !== null ? chartOffX + x2Raw : 0,
-      y: y2Raw !== null ? chartOffY + y2Raw : 0,
-      visible: x2Raw !== null && y2Raw !== null,
-    };
+    const rawPoints: Array<{
+      key: SignalOverlayLine['key'];
+      label: string;
+      timeSec: number;
+      price: number;
+      color: string;
+      dash?: string;
+      offsetSlot: number;
+    }> = [
+      {
+        key: 'entry',
+        label: 'Entry',
+        timeSec: events.entryBar.time,
+        price: events.entryPrice,
+        color: isLight ? '#2563EB' : '#38BDF8',
+        dash: '5 3',
+        offsetSlot: -1.5,
+      },
+    ];
 
-    setLineCoords({
-      p1,
-      p2,
-      boxAnchor1: pickEdgeAnchor(p1.x, p1.y, -1),
-      boxAnchor2: pickEdgeAnchor(p2.x, p2.y, 1),
-    });
-  }, [seriesData, effectiveSignal, liveTicker?.price, chartMode]);
+    if (events.t1Bar && events.t1Price !== null) {
+      rawPoints.push({
+        key: 't1',
+        label: 'Target 1',
+        timeSec: events.t1Bar.time,
+        price: events.t1Price,
+        color: '#10B981',
+        dash: '4 2',
+        offsetSlot: -0.4,
+      });
+    }
+    if (events.t2Bar && events.t2Price !== null) {
+      rawPoints.push({
+        key: 't2',
+        label: 'Target 2',
+        timeSec: events.t2Bar.time,
+        price: events.t2Price,
+        color: '#16A34A',
+        offsetSlot: 0.6,
+      });
+    }
+    if (events.slBar && events.slPrice !== null) {
+      rawPoints.push({
+        key: 'sl',
+        label: 'Stop Loss Hit',
+        timeSec: events.slBar.time,
+        price: events.slPrice,
+        color: '#DC2626',
+        offsetSlot: 1.5,
+      });
+    }
+
+    const next: SignalOverlayLine[] = [];
+    for (const pt of rawPoints) {
+      const xr = ts.timeToCoordinate(pt.timeSec as Time);
+      const yr = candleSeries.priceToCoordinate(pt.price);
+      if (xr === null || yr === null) continue;
+      const x = chartOffX + xr;
+      const y = chartOffY + yr;
+      const anchor = pickEdgeAnchor(x, y, pt.offsetSlot);
+      next.push({
+        key: pt.key,
+        label: pt.label,
+        x,
+        y,
+        anchorX: anchor.x,
+        anchorY: anchor.y,
+        color: pt.color,
+        dash: pt.dash,
+      });
+    }
+
+    setOverlayLines(next);
+  }, [seriesData, effectiveSignal, chartMode, isLight]);
 
   // Build Underlying Chart (Theme-aware White/Gray vs Classic Dark)
   useEffect(() => {
@@ -357,36 +396,9 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
       }))
     );
 
-    const markers: SeriesMarker<Time>[] = [];
     if (effectiveSignal && seriesData.bars.length > 0) {
-      const findNearestTime = (t: number) =>
-        seriesData.bars.reduce((prev, cur) =>
-          Math.abs(cur.time - t) < Math.abs(prev.time - t) ? cur : prev
-        ).time;
-
-      markers.push({
-        time: findNearestTime(effectiveSignal.entryCandleTime) as Time,
-        position: effectiveSignal.callPut === 'CE' ? 'belowBar' : 'aboveBar',
-        color: effectiveSignal.callPut === 'CE' ? '#16A34A' : '#DC2626',
-        shape: effectiveSignal.callPut === 'CE' ? 'arrowUp' : 'arrowDown',
-        text: `ENTRY ${effectiveSignal.callPut}`,
-      });
-
-      const resolvedExitTime =
-        effectiveSignal.result === 'Tgt -1 Achieve' && effectiveSignal.t1HitAt
-          ? Math.floor(effectiveSignal.t1HitAt / 1000)
-          : effectiveSignal.exitCandleTime;
-      if (resolvedExitTime) {
-        markers.push({
-          time: findNearestTime(resolvedExitTime) as Time,
-          position: effectiveSignal.result === 'SL Hit' ? 'belowBar' : 'aboveBar',
-          color: effectiveSignal.result === 'SL Hit' ? '#DC2626' : '#16A34A',
-          shape: 'circle',
-          text: effectiveSignal.result.toUpperCase(),
-        });
-      }
-      markers.sort((a, b) => Number(a.time) - Number(b.time));
-      candleSeries.setMarkers(markers);
+      candleSeries.setMarkers(buildSignalMarkers(effectiveSignal, seriesData.bars, false));
+      applySignalPriceLines(candleSeries, effectiveSignal, seriesData.bars, false, isLight);
     }
 
     if (showSuperTrend) {
@@ -749,40 +761,10 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
       optVwap.setData(seriesData.optionVwap.map((p) => ({ time: p.time as Time, value: p.value })));
     }
 
-    // Locked Price Lines ONLY when an actual locked signal exists!
-    if (effectiveSignal) {
-      optCandles.createPriceLine({
-        price: effectiveSignal.entry,
-        color: isLight ? '#6D28D9' : '#A78BFA',
-        lineWidth: 2,
-        lineStyle: LineStyle.Solid,
-        axisLabelVisible: true,
-        title: 'ENTRY',
-      });
-      optCandles.createPriceLine({
-        price: effectiveSignal.target1,
-        color: '#16A34A',
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: 'TRG-1',
-      });
-      optCandles.createPriceLine({
-        price: effectiveSignal.target2,
-        color: '#15803D',
-        lineWidth: 2,
-        lineStyle: LineStyle.Dashed,
-        axisLabelVisible: true,
-        title: 'TRG-2',
-      });
-      optCandles.createPriceLine({
-        price: effectiveSignal.sl,
-        color: '#DC2626',
-        lineWidth: 2,
-        lineStyle: LineStyle.Dotted,
-        axisLabelVisible: true,
-        title: 'SL',
-      });
+    // Locked Price Lines & Markers (Entry, Target 1, Target 2, Stop Loss Hit) ONLY when a locked signal exists
+    if (effectiveSignal && seriesData.optionBars.length > 0) {
+      optCandles.setMarkers(buildSignalMarkers(effectiveSignal, seriesData.optionBars, true));
+      applySignalPriceLines(optCandles, effectiveSignal, seriesData.optionBars, true, isLight);
     }
 
     const barCount = seriesData.optionBars.length;
@@ -961,7 +943,10 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
   }, [seriesData]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-gray-100 text-gray-900 dark:bg-[#0B0F0E] dark:text-slate-100">
+    <div
+      ref={modalRef}
+      className="fixed inset-0 z-[60] flex flex-col bg-gray-100 text-gray-900 dark:bg-[#0B0F0E] dark:text-slate-100"
+    >
       {/* Classic Full-Screen Chart Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-300 bg-white px-3 py-2.5 shadow-xs dark:border-[#1f2b27] dark:bg-[#131a18] sm:px-5">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -1179,6 +1164,17 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
 
           <button
             type="button"
+            aria-label={isNativeFs ? 'Exit full screen' : 'Enter full screen'}
+            onClick={() => void toggleBrowserFullscreen(modalRef.current).then(setIsNativeFs)}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+            title={isNativeFs ? 'Exit full screen' : 'Expand full screen'}
+          >
+            {isNativeFs ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            <span className="hidden md:inline">{isNativeFs ? 'Exit FS' : 'Full Screen'}</span>
+          </button>
+
+          <button
+            type="button"
             aria-label="Close chart"
             onClick={onClose}
             className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300"
@@ -1327,93 +1323,65 @@ export const FullScreenChartModal: React.FC<FullScreenChartModalProps> = ({
           </div>
         )}
 
-        {/* Two Live SVG Connecting Lines from Entry Candle & Target/SL Candle to Movable Suggestion Box */}
-        {!isUsdRef && lineCoords && (
+        {/* Labeled SVG Connecting Lines for Entry, Target 1, Target 2 & Stop Loss Hit */}
+        {!isUsdRef && overlayLines.length > 0 && (
           <svg
             className="pointer-events-none absolute inset-0 z-20 h-full w-full"
             aria-hidden="true"
           >
-            {/* Line 1: Entry Candle -> Suggestion Box */}
-            {lineCoords.p1.visible && (
-              <g>
-                <line
-                  x1={lineCoords.p1.x}
-                  y1={lineCoords.p1.y}
-                  x2={lineCoords.boxAnchor1.x}
-                  y2={lineCoords.boxAnchor1.y}
-                  stroke={isLight ? '#2563EB' : '#38BDF8'}
-                  strokeWidth="2"
-                  strokeDasharray="5 3"
-                />
-                <circle
-                  cx={lineCoords.p1.x}
-                  cy={lineCoords.p1.y}
-                  r="5.5"
-                  fill={isLight ? '#2563EB' : '#38BDF8'}
-                  stroke="#FFFFFF"
-                  strokeWidth="1.5"
-                />
-                <circle
-                  cx={lineCoords.boxAnchor1.x}
-                  cy={lineCoords.boxAnchor1.y}
-                  r="3.5"
-                  fill={isLight ? '#2563EB' : '#38BDF8'}
-                />
-              </g>
-            )}
-
-            {/* Line 2: Target / SL Hit Candle (or Active Candle) -> Suggestion Box */}
-            {lineCoords.p2.visible && (
-              <g>
-                <line
-                  x1={lineCoords.p2.x}
-                  y1={lineCoords.p2.y}
-                  x2={lineCoords.boxAnchor2.x}
-                  y2={lineCoords.boxAnchor2.y}
-                  stroke={
-                    boxDisplay.result === 'SL Hit'
-                      ? '#DC2626'
-                      : boxDisplay.result.includes('Tgt')
-                        ? '#16A34A'
-                        : isLight
-                          ? '#4B5563'
-                          : '#94A3B8'
-                  }
-                  strokeWidth="2"
-                  strokeDasharray={effectiveSignal?.exitCandleTime ? undefined : '4 4'}
-                />
-                <circle
-                  cx={lineCoords.p2.x}
-                  cy={lineCoords.p2.y}
-                  r="5.5"
-                  fill={
-                    boxDisplay.result === 'SL Hit'
-                      ? '#DC2626'
-                      : boxDisplay.result.includes('Tgt')
-                        ? '#16A34A'
-                        : isLight
-                          ? '#4B5563'
-                          : '#94A3B8'
-                  }
-                  stroke="#FFFFFF"
-                  strokeWidth="1.5"
-                />
-                <circle
-                  cx={lineCoords.boxAnchor2.x}
-                  cy={lineCoords.boxAnchor2.y}
-                  r="3.5"
-                  fill={
-                    boxDisplay.result === 'SL Hit'
-                      ? '#DC2626'
-                      : boxDisplay.result.includes('Tgt')
-                        ? '#16A34A'
-                        : isLight
-                          ? '#4B5563'
-                          : '#94A3B8'
-                  }
-                />
-              </g>
-            )}
+            {overlayLines.map((ln) => {
+              const pillW = Math.max(54, ln.label.length * 6.8 + 14);
+              const pillH = 17;
+              const midX = (ln.x + ln.anchorX) / 2;
+              const midY = (ln.y + ln.anchorY) / 2;
+              const labelY = ln.key === 'sl' ? midY + 14 : midY - 12;
+              return (
+                <g key={ln.key}>
+                  <line
+                    x1={ln.x}
+                    y1={ln.y}
+                    x2={ln.anchorX}
+                    y2={ln.anchorY}
+                    stroke={ln.color}
+                    strokeWidth="2"
+                    strokeDasharray={ln.dash}
+                  />
+                  <circle
+                    cx={ln.x}
+                    cy={ln.y}
+                    r="5.5"
+                    fill={ln.color}
+                    stroke="#FFFFFF"
+                    strokeWidth="1.5"
+                  />
+                  <circle cx={ln.anchorX} cy={ln.anchorY} r="3.5" fill={ln.color} />
+                  {ln.key !== 'entry' && (
+                    <g transform={`translate(${midX - pillW / 2}, ${labelY - pillH / 2})`}>
+                      <rect
+                        width={pillW}
+                        height={pillH}
+                        rx="5"
+                        fill={ln.color}
+                        stroke="#FFFFFF"
+                        strokeWidth="1"
+                        opacity="0.96"
+                      />
+                      <text
+                        x={pillW / 2}
+                        y={pillH / 2 + 3.5}
+                        textAnchor="middle"
+                        fill="#FFFFFF"
+                        fontSize="9.5"
+                        fontWeight="800"
+                        fontFamily="Inter, sans-serif"
+                      >
+                        {ln.label}
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
           </svg>
         )}
 

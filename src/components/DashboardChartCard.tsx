@@ -11,18 +11,22 @@ import {
   ChartIndicatorSeries,
   ThemeMode,
   TickerQuote,
+  TradeSignal,
 } from '../../shared/types';
 import { formatNumber } from '../utils/format';
 import { authFetch } from '../utils/auth';
+import { applySignalPriceLines, buildSignalMarkers } from '../utils/chartMarkers';
 
 interface DashboardChartCardProps {
   ticker: TickerQuote | undefined;
+  signal?: TradeSignal | null;
   theme: ThemeMode;
   onExpandFullScreen: (ticker: TickerQuote) => void;
 }
 
 export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
   ticker,
+  signal,
   theme,
   onExpandFullScreen,
 }) => {
@@ -112,6 +116,10 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
       area.setData(
         seriesData.bars.map((b) => ({ time: b.time as Time, value: b.close }))
       );
+      if (signal) {
+        area.setMarkers(buildSignalMarkers(signal, seriesData.bars, false));
+        applySignalPriceLines(area, signal, seriesData.bars, false, isLight);
+      }
       areaSeriesRef.current = area;
       candleSeriesRef.current = null;
     } else {
@@ -132,6 +140,10 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
           close: b.close,
         }))
       );
+      if (signal) {
+        candles.setMarkers(buildSignalMarkers(signal, seriesData.bars, false));
+        applySignalPriceLines(candles, signal, seriesData.bars, false, isLight);
+      }
       candleSeriesRef.current = candles;
       areaSeriesRef.current = null;
     }
@@ -150,7 +162,7 @@ export const DashboardChartCard: React.FC<DashboardChartCardProps> = ({
       areaSeriesRef.current = null;
       candleSeriesRef.current = null;
     };
-  }, [seriesData, styleMode, isLight, ticker?.change]);
+  }, [seriesData, styleMode, isLight, ticker?.change, signal]);
 
   // 4-5 Hz live tick update on the dashboard chart
   useEffect(() => {

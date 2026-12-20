@@ -25,6 +25,7 @@ import {
   getAiDigitalCooldownBars,
   precomputeAiDigital,
 } from './aiDigitalEngine.ts';
+import { getTradingSessionStatus, isInd2SignalWindowOpen } from './marketHours.ts';
 import { MarketDataManager } from './marketData.ts';
 import {
   PersistedStore,
@@ -126,6 +127,8 @@ export class SignalEngine {
               (activeSimTrade.sl - activeSimTrade.entry) * activeSimTrade.lotSize
             );
             activeSimTrade.closedAt = curBar.time * 1000;
+            activeSimTrade.slHitCandleTime = curBar.time;
+            activeSimTrade.slHitCandlePrice = curBar.close;
             activeSimTrade.exitCandleTime = curBar.time;
             activeSimTrade.exitCandlePrice = curBar.close;
             activeSimTrade.suggestion = 'SL Hit • Closed';
@@ -135,6 +138,8 @@ export class SignalEngine {
           } else if (!activeSimTrade.t1Hit && optHigh >= activeSimTrade.target1) {
             activeSimTrade.t1Hit = true;
             activeSimTrade.t1HitAt = curBar.time * 1000;
+            activeSimTrade.t1HitCandleTime = curBar.time;
+            activeSimTrade.t1HitCandlePrice = curBar.close;
             activeSimTrade.trailingSl = activeSimTrade.entry; // advisory only; do NOT close before Target-2 or SL Hit
             activeSimTrade.suggestion = `Tgt-1 Hit • Hold for Target-2 (₹${activeSimTrade.target2})`;
             if (optHigh >= activeSimTrade.target2) {
@@ -144,6 +149,8 @@ export class SignalEngine {
                 (activeSimTrade.target2 - activeSimTrade.entry) * activeSimTrade.lotSize
               );
               activeSimTrade.closedAt = curBar.time * 1000;
+              activeSimTrade.t2HitCandleTime = curBar.time;
+              activeSimTrade.t2HitCandlePrice = curBar.close;
               activeSimTrade.exitCandleTime = curBar.time;
               activeSimTrade.exitCandlePrice = curBar.close;
               activeSimTrade.suggestion = 'Tgt-2 Achieved • Full Profit Booked';
@@ -160,6 +167,8 @@ export class SignalEngine {
                   (activeSimTrade.target2 - activeSimTrade.entry) * activeSimTrade.lotSize
                 );
                 activeSimTrade.closedAt = curBar.time * 1000;
+                activeSimTrade.t2HitCandleTime = curBar.time;
+                activeSimTrade.t2HitCandlePrice = curBar.close;
                 activeSimTrade.exitCandleTime = curBar.time;
                 activeSimTrade.exitCandlePrice = curBar.close;
                 activeSimTrade.suggestion = 'Tgt-2 Achieved • Full Profit Booked';
@@ -173,6 +182,8 @@ export class SignalEngine {
                   (activeSimTrade.sl - activeSimTrade.entry) * activeSimTrade.lotSize
                 );
                 activeSimTrade.closedAt = curBar.time * 1000;
+                activeSimTrade.slHitCandleTime = curBar.time;
+                activeSimTrade.slHitCandlePrice = curBar.close;
                 activeSimTrade.exitCandleTime = curBar.time;
                 activeSimTrade.exitCandlePrice = curBar.close;
                 activeSimTrade.suggestion = 'SL Hit • Closed';
@@ -189,6 +200,14 @@ export class SignalEngine {
           this.store.openSignals.filter((s) => s.scriptId === script.id).length +
           this.store.contractOverSignals.filter((s) => s.scriptId === script.id).length;
         if (existingCountForScript >= 2) continue;
+
+        // Enforce Rahul's Ind 2 strictly inside 09:00 AM - 11:30 PM IST & never on trading holidays
+        if (
+          settings.execution.feedMode !== 'ACTIVE_SIMULATOR' &&
+          !isInd2SignalWindowOpen(curBar.time * 1000).allowed
+        ) {
+          continue;
+        }
 
         const sig = this.evaluateBarsForSignal(script, subBars, settings, curBar.time * 1000, true);
         if (sig && !this.hasExactDuplicateSignal(sig)) {
@@ -248,6 +267,8 @@ export class SignalEngine {
                 (activeInd1Trade.sl - activeInd1Trade.entry) * activeInd1Trade.lotSize
               );
               activeInd1Trade.closedAt = curBar.time * 1000;
+              activeInd1Trade.slHitCandleTime = curBar.time;
+              activeInd1Trade.slHitCandlePrice = curBar.close;
               activeInd1Trade.exitCandleTime = curBar.time;
               activeInd1Trade.exitCandlePrice = curBar.close;
               activeInd1Trade.suggestion = 'SL Hit • Closed';
@@ -257,6 +278,8 @@ export class SignalEngine {
             } else if (!activeInd1Trade.t1Hit && optHigh >= activeInd1Trade.target1) {
               activeInd1Trade.t1Hit = true;
               activeInd1Trade.t1HitAt = curBar.time * 1000;
+              activeInd1Trade.t1HitCandleTime = curBar.time;
+              activeInd1Trade.t1HitCandlePrice = curBar.close;
               activeInd1Trade.trailingSl = activeInd1Trade.entry;
               activeInd1Trade.suggestion = `Tgt-1 Hit • Hold for Target-2 (₹${activeInd1Trade.target2})`;
               if (optHigh >= activeInd1Trade.target2) {
@@ -266,6 +289,8 @@ export class SignalEngine {
                   (activeInd1Trade.target2 - activeInd1Trade.entry) * activeInd1Trade.lotSize
                 );
                 activeInd1Trade.closedAt = curBar.time * 1000;
+                activeInd1Trade.t2HitCandleTime = curBar.time;
+                activeInd1Trade.t2HitCandlePrice = curBar.close;
                 activeInd1Trade.exitCandleTime = curBar.time;
                 activeInd1Trade.exitCandlePrice = curBar.close;
                 activeInd1Trade.suggestion = 'Tgt-2 Achieved • Full Profit Booked';
@@ -282,6 +307,8 @@ export class SignalEngine {
                   (activeInd1Trade.target2 - activeInd1Trade.entry) * activeInd1Trade.lotSize
                 );
                 activeInd1Trade.closedAt = curBar.time * 1000;
+                activeInd1Trade.t2HitCandleTime = curBar.time;
+                activeInd1Trade.t2HitCandlePrice = curBar.close;
                 activeInd1Trade.exitCandleTime = curBar.time;
                 activeInd1Trade.exitCandlePrice = curBar.close;
                 activeInd1Trade.suggestion = 'Tgt-2 Achieved • Full Profit Booked';
@@ -295,6 +322,8 @@ export class SignalEngine {
                   (activeInd1Trade.sl - activeInd1Trade.entry) * activeInd1Trade.lotSize
                 );
                 activeInd1Trade.closedAt = curBar.time * 1000;
+                activeInd1Trade.slHitCandleTime = curBar.time;
+                activeInd1Trade.slHitCandlePrice = curBar.close;
                 activeInd1Trade.exitCandleTime = curBar.time;
                 activeInd1Trade.exitCandlePrice = curBar.close;
                 activeInd1Trade.suggestion = 'SL Hit • Closed';
@@ -421,8 +450,12 @@ export class SignalEngine {
     }
 
     // 2) Evaluate Rahul's Ind 2 (SuperTrend / VWAP / CPR / ORB-RVOL Strategy)
+    // Strictly enforce 09:00 AM – 11:30 PM IST & no suggestions on trading holidays/weekends
+    const ind2Allowed =
+      settings.execution.feedMode === 'ACTIVE_SIMULATOR' ||
+      isInd2SignalWindowOpen(nowMs).allowed;
     const lastBar = state.bars[state.bars.length - 1];
-    if (this.lastSignalBarByScript.get(scriptId) !== lastBar.time) {
+    if (ind2Allowed && this.lastSignalBarByScript.get(scriptId) !== lastBar.time) {
       const sig2 = this.evaluateBarsForSignal(state.script, state.bars, settings, nowMs, false);
       if (sig2) {
         const dup2 = this.store.openSignals.find(
@@ -891,7 +924,9 @@ export class SignalEngine {
         sig.liveRate = sig.sl;
         sig.pnl = Math.round((sig.sl - sig.entry) * sig.lotSize);
         sig.closedAt = nowMs;
-        sig.exitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1000);
+        sig.slHitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1000);
+        sig.slHitCandlePrice = state.price;
+        sig.exitCandleTime = sig.slHitCandleTime;
         sig.exitCandlePrice = state.price;
         sig.suggestion = 'SL Hit • Moved to Contract Over';
         newlyClosed.push(sig);
@@ -901,9 +936,18 @@ export class SignalEngine {
       if (!sig.t1Hit && liveRate >= sig.target1) {
         sig.t1Hit = true;
         sig.t1HitAt = nowMs;
+        sig.t1HitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1000);
+        sig.t1HitCandlePrice = state.price;
         sig.trailingSl = sig.entry;
         sig.suggestion = `Tgt-1 Hit • Hold for Target-2 (₹${sig.target2})`;
         this.recordMassageFromSignal('TARGET_HIT', sig, nowMs, true);
+        saveStore(this.store);
+        this.emitEvent({
+          type: 'SIGNAL_UPDATED',
+          signal: sig,
+          alertTitle: `Target 1 Achieved • ${sig.scriptName} ${sig.strikeLabel}`,
+          alertMessage: `T1 ₹${sig.target1} hit! Hold for Target-2 ₹${sig.target2}`,
+        });
       }
 
       if (liveRate >= sig.target2) {
@@ -911,7 +955,9 @@ export class SignalEngine {
         sig.liveRate = sig.target2;
         sig.pnl = Math.round((sig.target2 - sig.entry) * sig.lotSize);
         sig.closedAt = nowMs;
-        sig.exitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1000);
+        sig.t2HitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1000);
+        sig.t2HitCandlePrice = state.price;
+        sig.exitCandleTime = sig.t2HitCandleTime;
         sig.exitCandlePrice = state.price;
         sig.suggestion = 'Tgt-2 Achieved • Full Trend Captured';
         newlyClosed.push(sig);
@@ -1057,6 +1103,17 @@ export class SignalEngine {
     // Massages keeps ONLY 1 day (today IST) notifications; ignore historical previous-day bars
     if (ist.dateKey !== todayKey) return;
 
+    // Strictly block Rahul's Ind 2 suggestion/notification broadcasts outside 09:00 AM–11:30 PM IST or on holidays
+    const settings = this.getSettings();
+    if (
+      settings.execution.feedMode !== 'ACTIVE_SIMULATOR' &&
+      sig.signalType === "Rahul's Ind 2" &&
+      kind === 'NEW_SIGNAL' &&
+      !isInd2SignalWindowOpen(nowMs).allowed
+    ) {
+      return;
+    }
+
     if (kind === 'NEW_SIGNAL') {
       const sigKey = normalizeSignalDedupKey(sig);
       const dupMsg = this.store.massages.some(
@@ -1143,11 +1200,15 @@ export class SignalEngine {
       sig.result = 'Tgt -2 Achieve';
       sig.liveRate = sig.target2;
       sig.pnl = Math.round((sig.target2 - sig.entry) * sig.lotSize);
+      sig.t2HitCandleTime = sig.exitCandleTime;
+      sig.t2HitCandlePrice = sig.exitCandlePrice;
       sig.suggestion = 'Tgt-2 Achieved • Full Trend Captured';
     } else {
       sig.result = 'SL Hit';
       sig.liveRate = sig.sl;
       sig.pnl = Math.round((sig.sl - sig.entry) * sig.lotSize);
+      sig.slHitCandleTime = sig.exitCandleTime;
+      sig.slHitCandlePrice = sig.exitCandlePrice;
       sig.suggestion = 'SL Hit • Closed';
     }
 
@@ -1365,6 +1426,7 @@ export class SignalEngine {
       accuracyInd2: this.getAccuracyByType("Rahul's Ind 2"),
       breadth: this.computeBreadth(),
       mcxStatus: this.computeMcxStatus(nowMs),
+      tradingStatus: getTradingSessionStatus(nowMs),
       optionDepth: this.market.getAllOptionDepth5(nowMs),
       lifetimeBest: getLifetimeBestSummary(),
       settings: this.getSettings(),

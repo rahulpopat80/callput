@@ -5,17 +5,24 @@ import {
   LineStyle,
   Time,
 } from 'lightweight-charts';
-import { X } from 'lucide-react';
+import { Maximize2, Minimize2, X } from 'lucide-react';
 import {
   ChartIndicatorSeries,
   ThemeMode,
+  TradeSignal,
   UniversalSearchItem,
 } from '../../shared/types';
 import { formatNumber } from '../utils/format';
 import { authFetch } from '../utils/auth';
+import {
+  applySignalPriceLines,
+  buildSignalMarkers,
+  toggleBrowserFullscreen,
+} from '../utils/chartMarkers';
 
 interface UniversalChartModalProps {
   item: UniversalSearchItem;
+  signal?: TradeSignal | null;
   theme: ThemeMode;
   onClose: () => void;
 }
@@ -37,9 +44,12 @@ interface UniversalMeta {
 
 export const UniversalChartModal: React.FC<UniversalChartModalProps> = ({
   item,
+  signal,
   theme,
   onClose,
 }) => {
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const [isNativeFs, setIsNativeFs] = useState(false);
   const [seriesData, setSeriesData] = useState<ChartIndicatorSeries | null>(null);
   const [meta, setMeta] = useState<UniversalMeta | null>(null);
   const [loading, setLoading] = useState(true);
@@ -79,7 +89,12 @@ export const UniversalChartModal: React.FC<UniversalChartModalProps> = ({
       }
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    const onFs = () => setIsNativeFs(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('fullscreenchange', onFs);
+    };
   }, [onClose]);
 
   useEffect(() => {
@@ -187,6 +202,11 @@ export const UniversalChartModal: React.FC<UniversalChartModalProps> = ({
         close: b.close,
       }))
     );
+
+    if (signal) {
+      candleSeries.setMarkers(buildSignalMarkers(signal, seriesData.bars, false));
+      applySignalPriceLines(candleSeries, signal, seriesData.bars, false, isLight);
+    }
 
     if (showSuperTrend) {
       const stSeries = chart.addLineSeries({ lineWidth: 2, title: 'SuperTrend', priceLineVisible: false });
@@ -308,7 +328,7 @@ export const UniversalChartModal: React.FC<UniversalChartModalProps> = ({
       if (subChart) subChart.remove();
       chart.remove();
     };
-  }, [seriesData, showSuperTrend, showEma, showVwap, showBbKc, showSubPane, showPivots, isLight]);
+  }, [seriesData, showSuperTrend, showEma, showVwap, showBbKc, showSubPane, showPivots, isLight, signal]);
 
   const latestSnap = useMemo(() => {
     if (!seriesData || seriesData.bars.length === 0) return null;
@@ -325,7 +345,10 @@ export const UniversalChartModal: React.FC<UniversalChartModalProps> = ({
   const prefix = meta?.currency === 'USD' ? '$' : '₹';
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-gray-100 text-gray-900 dark:bg-[#0B0F0E] dark:text-slate-100">
+    <div
+      ref={modalRef}
+      className="fixed inset-0 z-[60] flex flex-col bg-gray-100 text-gray-900 dark:bg-[#0B0F0E] dark:text-slate-100"
+    >
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-300 bg-white px-3 py-2.5 shadow-xs dark:border-[#1f2b27] dark:bg-[#131a18] sm:px-5">
         <div className="flex flex-wrap items-center gap-2">
@@ -406,9 +429,19 @@ export const UniversalChartModal: React.FC<UniversalChartModalProps> = ({
           ))}
           <button
             type="button"
+            aria-label={isNativeFs ? 'Exit full screen' : 'Enter full screen'}
+            onClick={() => void toggleBrowserFullscreen(modalRef.current).then(setIsNativeFs)}
+            className="ml-1 inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+            title={isNativeFs ? 'Exit full screen' : 'Expand full screen'}
+          >
+            {isNativeFs ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            <span className="hidden md:inline">{isNativeFs ? 'Exit FS' : 'Full Screen'}</span>
+          </button>
+          <button
+            type="button"
             aria-label="Close chart (Esc)"
             onClick={onClose}
-            className="ml-1 inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300"
+            className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-300"
           >
             <X className="h-4 w-4" />
             <span className="hidden sm:inline">Close (Esc)</span>

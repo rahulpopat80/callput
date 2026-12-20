@@ -254,6 +254,12 @@ export interface TradeSignal {
   underlyingLivePrice: number;
   entryCandleTime: number;      // unix seconds on 5m chart
   entryCandlePrice: number;     // underlying price on entry candle
+  t1HitCandleTime?: number;     // unix seconds on 5m chart when Target-1 achieved
+  t1HitCandlePrice?: number;    // underlying price on Target-1 candle
+  t2HitCandleTime?: number;     // unix seconds on 5m chart when Target-2 achieved
+  t2HitCandlePrice?: number;    // underlying price on Target-2 candle
+  slHitCandleTime?: number;     // unix seconds on 5m chart when SL Hit
+  slHitCandlePrice?: number;    // underlying price on SL Hit candle
   exitCandleTime?: number;      // unix seconds on 5m chart when Tgt/SL hit
   exitCandlePrice?: number;     // underlying price on exit candle
   optionAtr: number;
@@ -330,6 +336,30 @@ export interface McxSessionStatus {
   isUsDataAlertActive: boolean;
   usDataAlertMessage: string | null;
   nextUsDataTime: string | null;
+}
+
+export interface TradingSessionStatus {
+  isTradingHoliday: boolean;
+  holidayName: string | null;
+  isWeekend: boolean;
+  isInd2WindowOpen: boolean;
+  ind2WindowLabel: string;
+  ind2BlockReason: string | null;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  endpoint: string;
+  expirationTime: number | null;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  userEmail?: string;
+  loginId?: string;
+  userAgent?: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface AccuracyMetrics {
@@ -420,6 +450,7 @@ export interface DashboardSnapshot {
   accuracyInd2: AccuracyMetrics;
   breadth: HeavyweightBreadth[];
   mcxStatus: McxSessionStatus;
+  tradingStatus?: TradingSessionStatus;
   optionDepth: Record<string, OptionDepth5Summary>;
   lifetimeBest: LifetimeBestSummary;
   settings: ModuleSettings;
@@ -446,6 +477,7 @@ export interface TickUpdatePacket {
   accuracyInd1: AccuracyMetrics;
   accuracyInd2: AccuracyMetrics;
   mcxStatus: McxSessionStatus;
+  tradingStatus?: TradingSessionStatus;
   breadth: HeavyweightBreadth[];
   optionDepth: Record<string, OptionDepth5Summary>;
 }

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isAllowedGoogleEmail, normalizeEmail } from '../shared/authAllowlist.ts';
 
 interface AuthRecord {
   loginId: string;
@@ -16,12 +17,20 @@ interface AuthStoreFile {
 
 interface TokenPayload {
   sub: string;
+  email?: string;
+  provider?: 'password' | 'google';
   iat: number;
   exp: number;
 }
 
+export interface SessionInfo {
+  loginId: string;
+  email?: string;
+  provider: 'password' | 'google';
+}
+
 export type VerifyLoginResult =
-  | { ok: true; token: string; loginId: string }
+  | { ok: true; token: string; loginId: string; email?: string; provider?: 'password' | 'google' }
   | { ok: false; error: string; status: number };
 
 const DATA_DIR =
@@ -114,10 +123,15 @@ function getTokenSecret(): string {
   return runtimeTokenSecret;
 }
 
-function signToken(loginId: string): string {
+function signToken(
+  loginId: string,
+  extra?: { email?: string; provider?: 'password' | 'google' }
+): string {
   const now = Date.now();
   const payload: TokenPayload = {
     sub: loginId,
+    email: extra?.email,
+    provider: extra?.provider ?? 'password',
     iat: now,
     exp: now + SESSION_TTL_MS,
   };
@@ -209,7 +223,7 @@ export function verifyLogin(loginId: string, password: string): VerifyLoginResul
   return { ok: true, token: signToken(record.loginId), loginId: record.loginId };
 }
 
-export function verifySessionToken(token: string | null | undefined): string | null {
+export function verifySessionDetails(token: string | null | undefined): SessionInfo | null {
   if (!token || revokedTokens.has(token)) return null;
   const dotIdx = token.indexOf('.');
   if (dotIdx <= 0) return null;
@@ -235,15 +249,125 @@ export function verifySessionToken(token: string | null | undefined): string | n
     if (typeof parsed.sub !== 'string' || typeof parsed.exp !== 'number') return null;
     if (Date.now() > parsed.exp) return null;
 
+    if (parsed.provider === 'google') {
+      if (!parsed.email || !isAllowedGoogleEmail(parsed.email)) return null;
+      return { loginId: parsed.sub, email: normalizeEmail(parsed.email), provider: 'google' };
+    }
+
     const existing = authStore.users[parsed.sub];
     if (existing && typeof parsed.iat === 'number' && parsed.iat < existing.updatedAt - 1000) {
       // Token issued before a password change on this instance
       return null;
     }
-    return parsed.sub;
+    return { loginId: parsed.sub, email: parsed.email, provider: 'password' };
   } catch {
     return null;
   }
+}
+
+export function verifySessionToken(token: string | null | undefined): string | null {
+  return verifySessionDetails(token)?.loginId ?? null;
+}
+
+// Cached Google public x509 certs for verifying Firebase Auth ID tokens (RS256)
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'rahulcallput';
+const GOOGLE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAtMs: number } | null = null;
+
+async function getGoogleCerts(): Promise<Record<string, string>> {
+  if (cachedGoogleCerts && Date.now() < cachedGoogleCerts.expiresAtMs) {
+    return cachedGoogleCerts.certs;
+  }
+  const res = await fetch(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) {
+    throw new Error('Could not fetch Google signing certificates');
+  }
+  const certs = (await res.json()) as Record<string, string>;
+  const cc = res.headers.get('cache-control') || '';
+  const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
+  cachedGoogleCerts = { certs, expiresAtMs: Date.now() + Math.max(60_000, ttlMs) };
+  return certs;
+}
+
+export async function verifyGoogleLogin(idToken: string): Promise<VerifyLoginResult> {
+  const trimmed = String(idToken || '').trim();
+  const parts = trimmed.split('.');
+  if (parts.length !== 3) {
+    return { ok: false, error: 'Invalid Google sign-in token.', status: 401 };
+  }
+
+  let header: { alg?: string; kid?: string };
+  let payload: {
+    aud?: string;
+    iss?: string;
+    sub?: string;
+    exp?: number;
+    iat?: number;
+    email?: string;
+    email_verified?: boolean;
+  };
+  try {
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf-8'));
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf-8'));
+  } catch {
+    return { ok: false, error: 'Malformed Google sign-in token.', status: 401 };
+  }
+
+  if (header.alg !== 'RS256' || !header.kid) {
+    return { ok: false, error: 'Unsupported token signing algorithm.', status: 401 };
+  }
+
+  let certs: Record<string, string>;
+  try {
+    certs = await getGoogleCerts();
+  } catch {
+    return { ok: false, error: 'Unable to verify Google sign-in right now. Please retry.', status: 503 };
+  }
+
+  const cert = certs[header.kid];
+  if (!cert) {
+    return { ok: false, error: 'Google token signing key not recognized.', status: 401 };
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${parts[0]}.${parts[1]}`);
+  verifier.end();
+  const isValidSig = verifier.verify(cert, Buffer.from(parts[2], 'base64url'));
+  if (!isValidSig) {
+    return { ok: false, error: 'Invalid Google token signature.', status: 401 };
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+  if (
+    payload.aud !== FIREBASE_PROJECT_ID ||
+    payload.iss !== expectedIss ||
+    !payload.sub ||
+    typeof payload.exp !== 'number' ||
+    payload.exp <= nowSec ||
+    typeof payload.iat !== 'number' ||
+    payload.iat > nowSec + 300
+  ) {
+    return { ok: false, error: 'Google sign-in token expired or invalid.', status: 401 };
+  }
+
+  const email = normalizeEmail(payload.email);
+  if (!email || payload.email_verified !== true) {
+    return { ok: false, error: 'A verified Google email address is required.', status: 403 };
+  }
+  if (!isAllowedGoogleEmail(email)) {
+    return {
+      ok: false,
+      error: `Access denied. ${email} is not on the authorized users list.`,
+      status: 403,
+    };
+  }
+
+  const loginId = normalizeLoginId(email.split('@')[0] || 'GOOGLE');
+  const token = signToken(loginId, { email, provider: 'google' });
+  return { ok: true, token, loginId, email, provider: 'google' };
 }
 
 export function changePassword(

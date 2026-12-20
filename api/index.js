@@ -341,6 +341,29 @@ var DEFAULT_SETTINGS = {
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+
+// shared/authAllowlist.ts
+var ALLOWED_GOOGLE_EMAILS = [
+  "rahuljcombank@gmail.com",
+  "akshatpopat9311@gmail.com",
+  "tilakpopat2007@gmail.com",
+  "support.obsidian@gmail.com",
+  "poojapopat84@gmail.com",
+  "work.tilakpopatfilms@gmail.com",
+  "tilakpopatfilms@gmail.com",
+  "enquiry.akshatpopat@gmail.com",
+  "rahuljcombank1@gmail.com"
+];
+var ALLOWED_SET = new Set(ALLOWED_GOOGLE_EMAILS.map((e) => e.trim().toLowerCase()));
+function normalizeEmail(email) {
+  return String(email ?? "").trim().toLowerCase();
+}
+function isAllowedGoogleEmail(email) {
+  const normalized = normalizeEmail(email);
+  return Boolean(normalized) && ALLOWED_SET.has(normalized);
+}
+
+// server/auth.ts
 var DATA_DIR = process.env.DATA_DIR || (process.env.VERCEL ? path.join("/tmp", "callput-data") : path.resolve(process.cwd(), "data"));
 var AUTH_PATH = path.join(DATA_DIR, "auth.json");
 var SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1e3;
@@ -408,10 +431,12 @@ function getTokenSecret() {
   }
   return runtimeTokenSecret;
 }
-function signToken(loginId) {
+function signToken(loginId, extra) {
   const now = Date.now();
   const payload = {
     sub: loginId,
+    email: extra?.email,
+    provider: extra?.provider ?? "password",
     iat: now,
     exp: now + SESSION_TTL_MS
   };
@@ -477,7 +502,7 @@ function verifyLogin(loginId, password) {
   }
   return { ok: true, token: signToken(record.loginId), loginId: record.loginId };
 }
-function verifySessionToken(token) {
+function verifySessionDetails(token) {
   if (!token || revokedTokens.has(token)) return null;
   const dotIdx = token.indexOf(".");
   if (dotIdx <= 0) return null;
@@ -495,14 +520,90 @@ function verifySessionToken(token) {
     );
     if (typeof parsed.sub !== "string" || typeof parsed.exp !== "number") return null;
     if (Date.now() > parsed.exp) return null;
+    if (parsed.provider === "google") {
+      if (!parsed.email || !isAllowedGoogleEmail(parsed.email)) return null;
+      return { loginId: parsed.sub, email: normalizeEmail(parsed.email), provider: "google" };
+    }
     const existing = authStore.users[parsed.sub];
     if (existing && typeof parsed.iat === "number" && parsed.iat < existing.updatedAt - 1e3) {
       return null;
     }
-    return parsed.sub;
+    return { loginId: parsed.sub, email: parsed.email, provider: "password" };
   } catch {
     return null;
   }
+}
+var FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "rahulcallput";
+var GOOGLE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+var cachedGoogleCerts = null;
+async function getGoogleCerts() {
+  if (cachedGoogleCerts && Date.now() < cachedGoogleCerts.expiresAtMs) {
+    return cachedGoogleCerts.certs;
+  }
+  const res = await fetch(GOOGLE_CERTS_URL, { signal: AbortSignal.timeout(5e3) });
+  if (!res.ok) {
+    throw new Error("Could not fetch Google signing certificates");
+  }
+  const certs = await res.json();
+  const cc = res.headers.get("cache-control") || "";
+  const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1e3 : 3600 * 1e3;
+  cachedGoogleCerts = { certs, expiresAtMs: Date.now() + Math.max(6e4, ttlMs) };
+  return certs;
+}
+async function verifyGoogleLogin(idToken) {
+  const trimmed = String(idToken || "").trim();
+  const parts = trimmed.split(".");
+  if (parts.length !== 3) {
+    return { ok: false, error: "Invalid Google sign-in token.", status: 401 };
+  }
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf-8"));
+    payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf-8"));
+  } catch {
+    return { ok: false, error: "Malformed Google sign-in token.", status: 401 };
+  }
+  if (header.alg !== "RS256" || !header.kid) {
+    return { ok: false, error: "Unsupported token signing algorithm.", status: 401 };
+  }
+  let certs;
+  try {
+    certs = await getGoogleCerts();
+  } catch {
+    return { ok: false, error: "Unable to verify Google sign-in right now. Please retry.", status: 503 };
+  }
+  const cert = certs[header.kid];
+  if (!cert) {
+    return { ok: false, error: "Google token signing key not recognized.", status: 401 };
+  }
+  const verifier = crypto.createVerify("RSA-SHA256");
+  verifier.update(`${parts[0]}.${parts[1]}`);
+  verifier.end();
+  const isValidSig = verifier.verify(cert, Buffer.from(parts[2], "base64url"));
+  if (!isValidSig) {
+    return { ok: false, error: "Invalid Google token signature.", status: 401 };
+  }
+  const nowSec = Math.floor(Date.now() / 1e3);
+  const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+  if (payload.aud !== FIREBASE_PROJECT_ID || payload.iss !== expectedIss || !payload.sub || typeof payload.exp !== "number" || payload.exp <= nowSec || typeof payload.iat !== "number" || payload.iat > nowSec + 300) {
+    return { ok: false, error: "Google sign-in token expired or invalid.", status: 401 };
+  }
+  const email = normalizeEmail(payload.email);
+  if (!email || payload.email_verified !== true) {
+    return { ok: false, error: "A verified Google email address is required.", status: 403 };
+  }
+  if (!isAllowedGoogleEmail(email)) {
+    return {
+      ok: false,
+      error: `Access denied. ${email} is not on the authorized users list.`,
+      status: 403
+    };
+  }
+  const loginId = normalizeLoginId(email.split("@")[0] || "GOOGLE");
+  const token = signToken(loginId, { email, provider: "google" });
+  return { ok: true, token, loginId, email, provider: "google" };
 }
 function changePassword(loginId, currentPassword, newPassword) {
   const id = normalizeLoginId(loginId);
@@ -1303,15 +1404,15 @@ function loadStore() {
       saveStore(fresh);
       return fresh;
     }
-    const loaded = {
+    const loaded2 = {
       version: 7,
       openSignals: Array.isArray(parsed.openSignals) ? parsed.openSignals : [],
       contractOverSignals: Array.isArray(parsed.contractOverSignals) ? parsed.contractOverSignals : [],
       dailyArchive: parsed.dailyArchive && typeof parsed.dailyArchive === "object" ? parsed.dailyArchive : {},
       massages: Array.isArray(parsed.massages) ? parsed.massages : []
     };
-    deduplicateStoreSignals(loaded);
-    return loaded;
+    deduplicateStoreSignals(loaded2);
+    return loaded2;
   } catch {
     return {
       version: 7,
@@ -1649,6 +1750,139 @@ function getLifetimeBestSummary() {
     lastUpdatedDate: ledger.lastUpdatedDate
   };
 }
+function replaceLifetimeLedger(incoming) {
+  if (!incoming || typeof incoming !== "object") return;
+  const current = loadLifetimeLedger();
+  const mergedIds = Array.from(
+    /* @__PURE__ */ new Set([
+      ...current.recordedIds,
+      ...Array.isArray(incoming.recordedIds) ? incoming.recordedIds : []
+    ])
+  );
+  const mergedKeys = Array.from(
+    /* @__PURE__ */ new Set([
+      ...Array.isArray(current.recordedDedupKeys) ? current.recordedDedupKeys : [],
+      ...Array.isArray(incoming.recordedDedupKeys) ? incoming.recordedDedupKeys : []
+    ])
+  );
+  const mergedStats = { ...current.stats };
+  if (incoming.stats && typeof incoming.stats === "object") {
+    for (const [k, v] of Object.entries(incoming.stats)) {
+      if (!v || typeof v !== "object") continue;
+      const existing = mergedStats[k];
+      if (!existing || (v.totalClosed ?? 0) >= existing.totalClosed) {
+        mergedStats[k] = v;
+      }
+    }
+  }
+  const next = {
+    recordedIds: mergedIds,
+    recordedDedupKeys: mergedKeys,
+    stats: mergedStats,
+    lastUpdatedDate: incoming.lastUpdatedDate || current.lastUpdatedDate
+  };
+  cachedLifetime = next;
+  saveLifetimeLedger(next);
+}
+
+// server/marketHours.ts
+var INDIAN_TRADING_HOLIDAYS = {
+  // 2025
+  "2025-02-26": "Mahashivratri",
+  "2025-03-14": "Holi",
+  "2025-03-31": "Id-ul-Fitr (Ramzan Id)",
+  "2025-04-10": "Shri Mahavir Jayanti",
+  "2025-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+  "2025-04-18": "Good Friday",
+  "2025-05-01": "Maharashtra Day",
+  "2025-08-15": "Independence Day",
+  "2025-08-27": "Ganesh Chaturthi",
+  "2025-10-02": "Mahatma Gandhi Jayanti / Dussehra",
+  "2025-10-21": "Diwali Laxmi Pujan",
+  "2025-10-22": "Diwali Balipratipada",
+  "2025-11-05": "Prakash Gurpurb Sri Guru Nanak Dev",
+  "2025-12-25": "Christmas",
+  // 2026
+  "2026-01-26": "Republic Day",
+  "2026-03-03": "Holi",
+  "2026-03-26": "Shri Ram Navami",
+  "2026-03-31": "Shri Mahavir Jayanti",
+  "2026-04-03": "Good Friday",
+  "2026-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+  "2026-05-01": "Maharashtra Day",
+  "2026-05-28": "Bakri Id",
+  "2026-06-26": "Muharram",
+  "2026-09-14": "Ganesh Chaturthi",
+  "2026-10-02": "Mahatma Gandhi Jayanti",
+  "2026-10-20": "Dussehra",
+  "2026-11-10": "Diwali Balipratipada",
+  "2026-11-24": "Prakash Gurpurb Sri Guru Nanak Dev",
+  "2026-12-25": "Christmas",
+  // 2027
+  "2027-01-26": "Republic Day",
+  "2027-03-06": "Mahashivratri",
+  "2027-03-22": "Holi",
+  "2027-03-26": "Good Friday",
+  "2027-04-14": "Dr. Baba Saheb Ambedkar Jayanti",
+  "2027-04-15": "Shri Ram Navami",
+  "2027-04-19": "Shri Mahavir Jayanti",
+  "2027-05-01": "Maharashtra Day",
+  "2027-08-15": "Independence Day",
+  "2027-09-04": "Ganesh Chaturthi",
+  "2027-10-02": "Mahatma Gandhi Jayanti",
+  "2027-10-09": "Dussehra",
+  "2027-10-29": "Diwali Laxmi Pujan",
+  "2027-11-14": "Prakash Gurpurb Sri Guru Nanak Dev",
+  "2027-12-25": "Christmas"
+};
+var IND2_WINDOW_START_MINUTES = 9 * 60;
+var IND2_WINDOW_END_MINUTES = 23 * 60 + 30;
+function getHolidayInfo(nowMs = Date.now()) {
+  const ist = getIstParts(nowMs);
+  const isWeekend = ist.weekday === 0 || ist.weekday === 6;
+  const holidayName = INDIAN_TRADING_HOLIDAYS[ist.dateKey] ?? null;
+  return {
+    dateKey: ist.dateKey,
+    isWeekend,
+    isHoliday: Boolean(holidayName),
+    holidayName
+  };
+}
+function isInd2SignalWindowOpen(nowMs = Date.now()) {
+  const ist = getIstParts(nowMs);
+  const holiday = getHolidayInfo(nowMs);
+  if (holiday.isWeekend) {
+    return {
+      allowed: false,
+      reason: "Weekend (Market Closed) \u2014 No Rahul\u2019s Ind 2 suggestions today"
+    };
+  }
+  if (holiday.isHoliday) {
+    return {
+      allowed: false,
+      reason: `Trading Holiday (${holiday.holidayName}) \u2014 No suggestions today`
+    };
+  }
+  if (ist.minutesOfDay < IND2_WINDOW_START_MINUTES || ist.minutesOfDay > IND2_WINDOW_END_MINUTES) {
+    return {
+      allowed: false,
+      reason: "Rahul's Ind 2 suggestions & notifications run strictly 9:00 AM \u2013 11:30 PM IST"
+    };
+  }
+  return { allowed: true, reason: null };
+}
+function getTradingSessionStatus(nowMs = Date.now()) {
+  const holiday = getHolidayInfo(nowMs);
+  const ind2 = isInd2SignalWindowOpen(nowMs);
+  return {
+    isTradingHoliday: holiday.isHoliday,
+    holidayName: holiday.holidayName,
+    isWeekend: holiday.isWeekend,
+    isInd2WindowOpen: ind2.allowed,
+    ind2WindowLabel: "09:00 AM \u2013 11:30 PM IST",
+    ind2BlockReason: ind2.reason
+  };
+}
 
 // server/marketData.ts
 var BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
@@ -1771,7 +2005,7 @@ var MarketDataManager = class {
   }
   async refreshLiveOnDemand(nowMs = Date.now()) {
     const tasks = [];
-    if (nowMs - this.lastOnDemandQuoteMs >= 1500) {
+    if (nowMs - this.lastOnDemandQuoteMs >= 200) {
       this.lastOnDemandQuoteMs = nowMs;
       tasks.push(this.pollSwissquoteAndParity(), this.syncOfficialExchangeQuotes(false));
     }
@@ -1803,6 +2037,8 @@ var MarketDataManager = class {
       return true;
     }
     if (ist.weekday === 0 || ist.weekday === 6) return false;
+    const holiday = getHolidayInfo(nowMs);
+    if (holiday.isHoliday) return false;
     if (script.segment === "MCX") {
       return ist.minutesOfDay >= 9 * 60 && ist.minutesOfDay <= 23 * 60 + 55;
     }
@@ -1854,12 +2090,14 @@ var MarketDataManager = class {
       },
       nowMs
     );
+    const holiday = getHolidayInfo(nowMs);
+    const holidayTag = holiday.isHoliday ? ` \u2022 HOLIDAY: ${holiday.holidayName}` : "";
     const feeds = [
-      nseOpen ? `${this.isGrowwOnline ? "Groww PRIMARY" : "NSE/BSE"} LIVE` : `${this.isGrowwOnline ? "Groww Close" : "NSE/BSE Closed"}`,
-      mcxOpen ? `MCX${this.isMoneycontrolOnline ? "+MC" : ""}${this.isSwissquoteOnline ? "+Swissquote 4\u20135Hz" : ""} LIVE` : "MCX Closed",
+      nseOpen ? `${this.isGrowwOnline ? "Groww PRIMARY" : "NSE/BSE"} LIVE (5 Hz)` : `${holiday.isHoliday ? "NSE/BSE Holiday" : this.isGrowwOnline ? "Groww Close" : "NSE/BSE Closed"}`,
+      mcxOpen ? `MCX${this.isMoneycontrolOnline ? "+MC" : ""}${this.isSwissquoteOnline ? "+Swissquote 5Hz" : ""} LIVE` : holiday.isHoliday ? "MCX Holiday" : "MCX Closed",
       this.isSwissquoteOnline ? "USD Spot Swissquote+Yahoo LIVE" : "Yahoo GC=F/SI=F"
     ];
-    return `Public Feeds (${feeds.join(" \u2022 ")})`;
+    return `Public Feeds (${feeds.join(" \u2022 ")})${holidayTag}`;
   }
   getState(scriptId) {
     return this.states.get(scriptId);
@@ -3060,11 +3298,273 @@ var MarketDataManager = class {
   }
 };
 
+// server/pushService.ts
+import crypto2 from "node:crypto";
+import fs3 from "node:fs";
+import path3 from "node:path";
+import * as webpush from "web-push";
+var DEFAULT_PUBLIC_VAPID_KEY = "BA8JuuW1HTJ38kNtC3ke1ne8wkbFEVnusYwyKMxYxehq2LcdWARrtm-QRjShIQ1qgelERt3z0VefF3QnIvJLf4o";
+var DATA_DIR3 = process.env.DATA_DIR || (process.env.VERCEL ? path3.join("/tmp", "callput-data") : path3.resolve(process.cwd(), "data"));
+var SUBS_PATH = path3.join(DATA_DIR3, "push_subscriptions.json");
+var FIRESTORE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "rahulcallput";
+var FIRESTORE_DATABASE_ID = process.env.FIREBASE_DATABASE_ID || "call-put";
+var subscriptions = {};
+var loaded = false;
+var vapidConfigured = false;
+var cachedAccessToken = null;
+function ensureDataDir3() {
+  try {
+    if (!fs3.existsSync(DATA_DIR3)) {
+      fs3.mkdirSync(DATA_DIR3, { recursive: true });
+    }
+  } catch {
+  }
+}
+function loadSubscriptionsLocal() {
+  if (loaded) return;
+  loaded = true;
+  ensureDataDir3();
+  if (!fs3.existsSync(SUBS_PATH)) return;
+  try {
+    const parsed = JSON.parse(fs3.readFileSync(SUBS_PATH, "utf-8"));
+    if (parsed && typeof parsed === "object") {
+      subscriptions = parsed;
+    }
+  } catch {
+    subscriptions = {};
+  }
+}
+function saveSubscriptionsLocal() {
+  try {
+    ensureDataDir3();
+    const tmp = `${SUBS_PATH}.tmp`;
+    fs3.writeFileSync(tmp, JSON.stringify(subscriptions, null, 2), "utf-8");
+    fs3.renameSync(tmp, SUBS_PATH);
+  } catch {
+  }
+}
+function getPublicVapidKey() {
+  return (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || DEFAULT_PUBLIC_VAPID_KEY).trim();
+}
+function getPrivateVapidKey() {
+  return (process.env.VAPID_PRIVATE_KEY || "").trim();
+}
+function getVapidSubject() {
+  const s = (process.env.VAPID_SUBJECT || "mailto:rahuljcombank@gmail.com").trim();
+  return s.startsWith("mailto:") || s.startsWith("https://") ? s : `mailto:${s}`;
+}
+function isPushConfigured() {
+  return Boolean(getPublicVapidKey() && getPrivateVapidKey());
+}
+function ensureVapidReady() {
+  if (vapidConfigured) return true;
+  const pub = getPublicVapidKey();
+  const priv = getPrivateVapidKey();
+  if (!pub || !priv) return false;
+  try {
+    webpush.setVapidDetails(getVapidSubject(), pub, priv);
+    vapidConfigured = true;
+    return true;
+  } catch (err) {
+    console.warn("[Push] Invalid VAPID configuration:", err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+function subscriptionIdFromEndpoint(endpoint) {
+  return crypto2.createHash("sha256").update(endpoint).digest("hex").slice(0, 32);
+}
+async function getGoogleServiceAccountAccessToken() {
+  const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (!rawJson) return null;
+  if (cachedAccessToken && Date.now() < cachedAccessToken.expMs - 6e4) {
+    return cachedAccessToken.token;
+  }
+  try {
+    const sa = JSON.parse(rawJson);
+    if (!sa.client_email || !sa.private_key) return null;
+    const nowSec = Math.floor(Date.now() / 1e3);
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+    const claim = Buffer.from(
+      JSON.stringify({
+        iss: sa.client_email,
+        scope: "https://www.googleapis.com/auth/datastore",
+        aud: sa.token_uri || "https://oauth2.googleapis.com/token",
+        exp: nowSec + 3600,
+        iat: nowSec
+      })
+    ).toString("base64url");
+    const unsigned = `${header}.${claim}`;
+    const signer = crypto2.createSign("RSA-SHA256");
+    signer.update(unsigned);
+    signer.end();
+    const signature = signer.sign(sa.private_key.replace(/\\n/g, "\n")).toString("base64url");
+    const res = await fetch(sa.token_uri || "https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion: `${unsigned}.${signature}`
+      }),
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    if (!json.access_token) return null;
+    cachedAccessToken = {
+      token: json.access_token,
+      expMs: Date.now() + (json.expires_in ?? 3600) * 1e3
+    };
+    return json.access_token;
+  } catch {
+    return null;
+  }
+}
+async function fetchSubscriptionsFromFirestore() {
+  const token = await getGoogleServiceAccountAccessToken();
+  if (!token) return [];
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      FIRESTORE_PROJECT_ID
+    )}/databases/${encodeURIComponent(
+      FIRESTORE_DATABASE_ID
+    )}/documents/push_subscriptions?pageSize=200`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(4500)
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const out = [];
+    for (const doc of json.documents ?? []) {
+      const f = doc.fields;
+      if (!f?.endpoint?.stringValue) continue;
+      const p256dh = f.keys?.mapValue?.fields?.p256dh?.stringValue;
+      const auth = f.keys?.mapValue?.fields?.auth?.stringValue;
+      if (!p256dh || !auth) continue;
+      out.push({
+        id: f.id?.stringValue || subscriptionIdFromEndpoint(f.endpoint.stringValue),
+        endpoint: f.endpoint.stringValue,
+        expirationTime: null,
+        keys: { p256dh, auth },
+        userEmail: f.userEmail?.stringValue,
+        loginId: f.loginId?.stringValue,
+        userAgent: f.userAgent?.stringValue,
+        createdAt: Number(f.createdAt?.integerValue ?? Date.now()),
+        updatedAt: Number(f.updatedAt?.integerValue ?? Date.now())
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+function savePushSubscription(input) {
+  loadSubscriptionsLocal();
+  const id = subscriptionIdFromEndpoint(input.endpoint);
+  const now = Date.now();
+  const existing = subscriptions[id];
+  const record = {
+    id,
+    endpoint: input.endpoint,
+    expirationTime: input.expirationTime ?? null,
+    keys: {
+      p256dh: input.keys.p256dh,
+      auth: input.keys.auth
+    },
+    userEmail: input.userEmail || existing?.userEmail,
+    loginId: input.loginId || existing?.loginId,
+    userAgent: input.userAgent || existing?.userAgent,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now
+  };
+  subscriptions[id] = record;
+  saveSubscriptionsLocal();
+  return record;
+}
+function removePushSubscription(endpoint) {
+  loadSubscriptionsLocal();
+  const id = subscriptionIdFromEndpoint(endpoint);
+  if (!subscriptions[id]) return false;
+  delete subscriptions[id];
+  saveSubscriptionsLocal();
+  return true;
+}
+function getPushStatus() {
+  loadSubscriptionsLocal();
+  return {
+    configured: isPushConfigured(),
+    publicKey: getPublicVapidKey(),
+    subscriptionCount: Object.keys(subscriptions).length,
+    firestoreSyncEnabled: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
+  };
+}
+async function sendPushToAll(payload) {
+  loadSubscriptionsLocal();
+  if (!ensureVapidReady()) {
+    return { sent: 0, failed: 0, removed: 0, configured: false };
+  }
+  const targetsMap = /* @__PURE__ */ new Map();
+  for (const rec of Object.values(subscriptions)) {
+    targetsMap.set(rec.endpoint, rec);
+  }
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    const remote = await fetchSubscriptionsFromFirestore();
+    for (const rec of remote) {
+      targetsMap.set(rec.endpoint, rec);
+    }
+  }
+  const targets = Array.from(targetsMap.values());
+  if (targets.length === 0) {
+    return { sent: 0, failed: 0, removed: 0, configured: true };
+  }
+  const jsonBody = JSON.stringify({
+    title: payload.title,
+    body: payload.body,
+    tag: payload.tag || "callput-signal",
+    url: payload.url || "/",
+    icon: "/logo.jpg",
+    badge: "/logo.jpg",
+    timestamp: Date.now(),
+    data: payload.data || {}
+  });
+  let sent = 0;
+  let failed = 0;
+  let removed = 0;
+  await Promise.allSettled(
+    targets.map(async (sub) => {
+      try {
+        await webpush.sendNotification(
+          {
+            endpoint: sub.endpoint,
+            expirationTime: sub.expirationTime,
+            keys: sub.keys
+          },
+          jsonBody,
+          { TTL: 3600, urgency: "high" }
+        );
+        sent += 1;
+      } catch (err) {
+        const statusCode = err && typeof err === "object" && "statusCode" in err ? Number(err.statusCode) : 0;
+        if (statusCode === 404 || statusCode === 410) {
+          delete subscriptions[sub.id];
+          removed += 1;
+        } else {
+          failed += 1;
+        }
+      }
+    })
+  );
+  if (removed > 0) {
+    saveSubscriptionsLocal();
+  }
+  return { sent, failed, removed, configured: true };
+}
+
 // server/signalEngine.ts
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 
 // server/aiDigitalEngine.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 function precomputeAiDigital(bars, settings) {
   const cfg = settings.aiDigital;
   const closes = bars.map((b) => b.close);
@@ -3290,7 +3790,7 @@ function evaluateAiDigitalAtClosedBar(script, bars, pre, i, settings, market2, i
     }
   ];
   return {
-    id: `IND1-${script.id}-${bar.time}-${crypto2.randomUUID().slice(0, 6)}`,
+    id: `IND1-${script.id}-${bar.time}-${crypto3.randomUUID().slice(0, 6)}`,
     date: istNow.ddMmYyyy,
     time: istNow.time12,
     signalType: "Rahul's Ind 1",
@@ -3408,6 +3908,8 @@ var SignalEngine = class {
               (activeSimTrade.sl - activeSimTrade.entry) * activeSimTrade.lotSize
             );
             activeSimTrade.closedAt = curBar.time * 1e3;
+            activeSimTrade.slHitCandleTime = curBar.time;
+            activeSimTrade.slHitCandlePrice = curBar.close;
             activeSimTrade.exitCandleTime = curBar.time;
             activeSimTrade.exitCandlePrice = curBar.close;
             activeSimTrade.suggestion = "SL Hit \u2022 Closed";
@@ -3417,6 +3919,8 @@ var SignalEngine = class {
           } else if (!activeSimTrade.t1Hit && optHigh >= activeSimTrade.target1) {
             activeSimTrade.t1Hit = true;
             activeSimTrade.t1HitAt = curBar.time * 1e3;
+            activeSimTrade.t1HitCandleTime = curBar.time;
+            activeSimTrade.t1HitCandlePrice = curBar.close;
             activeSimTrade.trailingSl = activeSimTrade.entry;
             activeSimTrade.suggestion = `Tgt-1 Hit \u2022 Hold for Target-2 (\u20B9${activeSimTrade.target2})`;
             if (optHigh >= activeSimTrade.target2) {
@@ -3426,6 +3930,8 @@ var SignalEngine = class {
                 (activeSimTrade.target2 - activeSimTrade.entry) * activeSimTrade.lotSize
               );
               activeSimTrade.closedAt = curBar.time * 1e3;
+              activeSimTrade.t2HitCandleTime = curBar.time;
+              activeSimTrade.t2HitCandlePrice = curBar.close;
               activeSimTrade.exitCandleTime = curBar.time;
               activeSimTrade.exitCandlePrice = curBar.close;
               activeSimTrade.suggestion = "Tgt-2 Achieved \u2022 Full Profit Booked";
@@ -3441,6 +3947,8 @@ var SignalEngine = class {
                 (activeSimTrade.target2 - activeSimTrade.entry) * activeSimTrade.lotSize
               );
               activeSimTrade.closedAt = curBar.time * 1e3;
+              activeSimTrade.t2HitCandleTime = curBar.time;
+              activeSimTrade.t2HitCandlePrice = curBar.close;
               activeSimTrade.exitCandleTime = curBar.time;
               activeSimTrade.exitCandlePrice = curBar.close;
               activeSimTrade.suggestion = "Tgt-2 Achieved \u2022 Full Profit Booked";
@@ -3454,6 +3962,8 @@ var SignalEngine = class {
                 (activeSimTrade.sl - activeSimTrade.entry) * activeSimTrade.lotSize
               );
               activeSimTrade.closedAt = curBar.time * 1e3;
+              activeSimTrade.slHitCandleTime = curBar.time;
+              activeSimTrade.slHitCandlePrice = curBar.close;
               activeSimTrade.exitCandleTime = curBar.time;
               activeSimTrade.exitCandlePrice = curBar.close;
               activeSimTrade.suggestion = "SL Hit \u2022 Closed";
@@ -3466,6 +3976,9 @@ var SignalEngine = class {
         }
         const existingCountForScript = this.store.openSignals.filter((s) => s.scriptId === script.id).length + this.store.contractOverSignals.filter((s) => s.scriptId === script.id).length;
         if (existingCountForScript >= 2) continue;
+        if (settings.execution.feedMode !== "ACTIVE_SIMULATOR" && !isInd2SignalWindowOpen(curBar.time * 1e3).allowed) {
+          continue;
+        }
         const sig = this.evaluateBarsForSignal(script, subBars, settings, curBar.time * 1e3, true);
         if (sig && !this.hasExactDuplicateSignal(sig)) {
           activeSimTrade = sig;
@@ -3520,6 +4033,8 @@ var SignalEngine = class {
                 (activeInd1Trade.sl - activeInd1Trade.entry) * activeInd1Trade.lotSize
               );
               activeInd1Trade.closedAt = curBar.time * 1e3;
+              activeInd1Trade.slHitCandleTime = curBar.time;
+              activeInd1Trade.slHitCandlePrice = curBar.close;
               activeInd1Trade.exitCandleTime = curBar.time;
               activeInd1Trade.exitCandlePrice = curBar.close;
               activeInd1Trade.suggestion = "SL Hit \u2022 Closed";
@@ -3529,6 +4044,8 @@ var SignalEngine = class {
             } else if (!activeInd1Trade.t1Hit && optHigh >= activeInd1Trade.target1) {
               activeInd1Trade.t1Hit = true;
               activeInd1Trade.t1HitAt = curBar.time * 1e3;
+              activeInd1Trade.t1HitCandleTime = curBar.time;
+              activeInd1Trade.t1HitCandlePrice = curBar.close;
               activeInd1Trade.trailingSl = activeInd1Trade.entry;
               activeInd1Trade.suggestion = `Tgt-1 Hit \u2022 Hold for Target-2 (\u20B9${activeInd1Trade.target2})`;
               if (optHigh >= activeInd1Trade.target2) {
@@ -3538,6 +4055,8 @@ var SignalEngine = class {
                   (activeInd1Trade.target2 - activeInd1Trade.entry) * activeInd1Trade.lotSize
                 );
                 activeInd1Trade.closedAt = curBar.time * 1e3;
+                activeInd1Trade.t2HitCandleTime = curBar.time;
+                activeInd1Trade.t2HitCandlePrice = curBar.close;
                 activeInd1Trade.exitCandleTime = curBar.time;
                 activeInd1Trade.exitCandlePrice = curBar.close;
                 activeInd1Trade.suggestion = "Tgt-2 Achieved \u2022 Full Profit Booked";
@@ -3553,6 +4072,8 @@ var SignalEngine = class {
                   (activeInd1Trade.target2 - activeInd1Trade.entry) * activeInd1Trade.lotSize
                 );
                 activeInd1Trade.closedAt = curBar.time * 1e3;
+                activeInd1Trade.t2HitCandleTime = curBar.time;
+                activeInd1Trade.t2HitCandlePrice = curBar.close;
                 activeInd1Trade.exitCandleTime = curBar.time;
                 activeInd1Trade.exitCandlePrice = curBar.close;
                 activeInd1Trade.suggestion = "Tgt-2 Achieved \u2022 Full Profit Booked";
@@ -3566,6 +4087,8 @@ var SignalEngine = class {
                   (activeInd1Trade.sl - activeInd1Trade.entry) * activeInd1Trade.lotSize
                 );
                 activeInd1Trade.closedAt = curBar.time * 1e3;
+                activeInd1Trade.slHitCandleTime = curBar.time;
+                activeInd1Trade.slHitCandlePrice = curBar.close;
                 activeInd1Trade.exitCandleTime = curBar.time;
                 activeInd1Trade.exitCandlePrice = curBar.close;
                 activeInd1Trade.suggestion = "SL Hit \u2022 Closed";
@@ -3668,8 +4191,9 @@ var SignalEngine = class {
         }
       }
     }
+    const ind2Allowed = settings.execution.feedMode === "ACTIVE_SIMULATOR" || isInd2SignalWindowOpen(nowMs).allowed;
     const lastBar = state.bars[state.bars.length - 1];
-    if (this.lastSignalBarByScript.get(scriptId) !== lastBar.time) {
+    if (ind2Allowed && this.lastSignalBarByScript.get(scriptId) !== lastBar.time) {
       const sig2 = this.evaluateBarsForSignal(state.script, state.bars, settings, nowMs, false);
       if (sig2) {
         const dup2 = this.store.openSignals.find(
@@ -3938,7 +4462,7 @@ var SignalEngine = class {
     );
     const expLabelText = expiryInfo.expiryKind === "NEXT MONTH" ? `${expiryInfo.expDate} (Next-Month Roll)` : expiryInfo.expDate;
     const sig = {
-      id: `SIG-${script.id}-${crypto3.randomUUID().slice(0, 8)}`,
+      id: `SIG-${script.id}-${crypto4.randomUUID().slice(0, 8)}`,
       date: ist.ddMmYyyy,
       time: ist.time12,
       signalType: "Rahul's Ind 2",
@@ -4009,7 +4533,9 @@ var SignalEngine = class {
         sig.liveRate = sig.sl;
         sig.pnl = Math.round((sig.sl - sig.entry) * sig.lotSize);
         sig.closedAt = nowMs;
-        sig.exitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1e3);
+        sig.slHitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1e3);
+        sig.slHitCandlePrice = state.price;
+        sig.exitCandleTime = sig.slHitCandleTime;
         sig.exitCandlePrice = state.price;
         sig.suggestion = "SL Hit \u2022 Moved to Contract Over";
         newlyClosed.push(sig);
@@ -4018,16 +4544,27 @@ var SignalEngine = class {
       if (!sig.t1Hit && liveRate >= sig.target1) {
         sig.t1Hit = true;
         sig.t1HitAt = nowMs;
+        sig.t1HitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1e3);
+        sig.t1HitCandlePrice = state.price;
         sig.trailingSl = sig.entry;
         sig.suggestion = `Tgt-1 Hit \u2022 Hold for Target-2 (\u20B9${sig.target2})`;
         this.recordMassageFromSignal("TARGET_HIT", sig, nowMs, true);
+        saveStore(this.store);
+        this.emitEvent({
+          type: "SIGNAL_UPDATED",
+          signal: sig,
+          alertTitle: `Target 1 Achieved \u2022 ${sig.scriptName} ${sig.strikeLabel}`,
+          alertMessage: `T1 \u20B9${sig.target1} hit! Hold for Target-2 \u20B9${sig.target2}`
+        });
       }
       if (liveRate >= sig.target2) {
         sig.result = "Tgt -2 Achieve";
         sig.liveRate = sig.target2;
         sig.pnl = Math.round((sig.target2 - sig.entry) * sig.lotSize);
         sig.closedAt = nowMs;
-        sig.exitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1e3);
+        sig.t2HitCandleTime = latestBar?.time ?? Math.floor(nowMs / 1e3);
+        sig.t2HitCandlePrice = state.price;
+        sig.exitCandleTime = sig.t2HitCandleTime;
         sig.exitCandlePrice = state.price;
         sig.suggestion = "Tgt-2 Achieved \u2022 Full Trend Captured";
         newlyClosed.push(sig);
@@ -4129,6 +4666,10 @@ var SignalEngine = class {
     const ist = getIstParts(nowMs);
     const todayKey = getIstParts(Date.now()).dateKey;
     if (ist.dateKey !== todayKey) return;
+    const settings = this.getSettings();
+    if (settings.execution.feedMode !== "ACTIVE_SIMULATOR" && sig.signalType === "Rahul's Ind 2" && kind === "NEW_SIGNAL" && !isInd2SignalWindowOpen(nowMs).allowed) {
+      return;
+    }
     if (kind === "NEW_SIGNAL") {
       const sigKey = normalizeSignalDedupKey(sig);
       const dupMsg = this.store.massages.some(
@@ -4140,7 +4681,7 @@ var SignalEngine = class {
     const title = kind === "NEW_SIGNAL" ? `[${sig.signalType}] NEW ${sig.callPut} \u2022 ${sig.scriptName} (${sig.strikeLabel})` : kind === "TARGET_HIT" ? `[${sig.signalType}] ${sig.result.toUpperCase()} \u2022 ${sig.scriptName} (${sig.strikeLabel})` : kind === "SL_HIT" ? `[${sig.signalType}] SL HIT \u2022 ${sig.scriptName} (${sig.strikeLabel})` : `[${sig.signalType}] UPDATE \u2022 ${sig.scriptName} (${sig.strikeLabel})`;
     const fullMessage = `[${sig.signalType}] ${sig.callPut} ${sig.scriptName} | ${expTag} | Strike: ${sig.strikeLabel} | Lot: ${sig.lotSize} | Entry: \u20B9${sig.entry} | Target-1: \u20B9${sig.target1} | Target-2: \u20B9${sig.target2} | SL: \u20B9${sig.sl} | Chance: ${sig.chancePct}% | Suggestion: ${sig.suggestion}`;
     const entry = {
-      id: `MSG-${crypto3.randomUUID().slice(0, 8)}`,
+      id: `MSG-${crypto4.randomUUID().slice(0, 8)}`,
       istDateKey: ist.dateKey,
       date: ist.ddMmYyyy,
       time: ist.time12,
@@ -4192,11 +4733,15 @@ var SignalEngine = class {
       sig.result = "Tgt -2 Achieve";
       sig.liveRate = sig.target2;
       sig.pnl = Math.round((sig.target2 - sig.entry) * sig.lotSize);
+      sig.t2HitCandleTime = sig.exitCandleTime;
+      sig.t2HitCandlePrice = sig.exitCandlePrice;
       sig.suggestion = "Tgt-2 Achieved \u2022 Full Trend Captured";
     } else {
       sig.result = "SL Hit";
       sig.liveRate = sig.sl;
       sig.pnl = Math.round((sig.sl - sig.entry) * sig.lotSize);
+      sig.slHitCandleTime = sig.exitCandleTime;
+      sig.slHitCandlePrice = sig.exitCandlePrice;
       sig.suggestion = "SL Hit \u2022 Closed";
     }
     this.store.openSignals.splice(idx, 1);
@@ -4384,6 +4929,7 @@ var SignalEngine = class {
       accuracyInd2: this.getAccuracyByType("Rahul's Ind 2"),
       breadth: this.computeBreadth(),
       mcxStatus: this.computeMcxStatus(nowMs),
+      tradingStatus: getTradingSessionStatus(nowMs),
       optionDepth: this.market.getAllOptionDepth5(nowMs),
       lifetimeBest: getLifetimeBestSummary(),
       settings: this.getSettings(),
@@ -4413,6 +4959,19 @@ var engine = new SignalEngine(
   () => currentSettings,
   (pkt) => {
     broadcastFn(pkt);
+    if ((pkt.type === "NEW_SIGNAL" || pkt.type === "SIGNAL_CLOSED" || pkt.type === "SIGNAL_UPDATED") && pkt.alertTitle && pkt.alertMessage) {
+      void sendPushToAll({
+        title: pkt.alertTitle,
+        body: pkt.alertMessage,
+        tag: pkt.signal ? `sig-${pkt.signal.id}-${pkt.type}` : `callput-${Date.now()}`,
+        url: "/",
+        data: {
+          type: pkt.type,
+          signalId: pkt.signal?.id,
+          scriptId: pkt.signal?.scriptId
+        }
+      });
+    }
   }
 );
 var initPromise = null;
@@ -4480,6 +5039,7 @@ function runTickCycle(emitBroadcast = true) {
     accuracyInd1: engine.getAccuracyByType("Rahul's Ind 1"),
     accuracyInd2: engine.getAccuracyByType("Rahul's Ind 2"),
     mcxStatus: engine.computeMcxStatus(nowMs),
+    tradingStatus: getTradingSessionStatus(nowMs),
     breadth: engine.computeBreadth(),
     optionDepth: market.getAllOptionDepth5(nowMs)
   };
@@ -4499,13 +5059,16 @@ function extractBearerToken(req) {
   }
   return null;
 }
+function getRequestSession(req) {
+  return verifySessionDetails(extractBearerToken(req));
+}
 var requireAuth = (req, res, next) => {
-  const token = extractBearerToken(req);
-  const loginId = verifySessionToken(token);
-  if (!loginId) {
+  const session = getRequestSession(req);
+  if (!session) {
     res.status(401).json({ error: "Authentication required" });
     return;
   }
+  req.sessionInfo = session;
   next();
 };
 var ensureMarketMiddleware = (_req, res, next) => {
@@ -4534,13 +5097,146 @@ app.post("/api/auth/login", (req, res) => {
   }
   res.json({ ok: true, token: result.token, loginId: result.loginId });
 });
+app.post("/api/auth/google", async (req, res) => {
+  const idToken = typeof req.body?.idToken === "string" ? req.body.idToken : "";
+  const result = await verifyGoogleLogin(idToken);
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, error: result.error });
+    return;
+  }
+  res.json({
+    ok: true,
+    token: result.token,
+    loginId: result.loginId,
+    email: result.email,
+    provider: "google"
+  });
+});
 app.get("/api/auth/me", (req, res) => {
-  const loginId = verifySessionToken(extractBearerToken(req));
-  if (!loginId) {
+  const session = getRequestSession(req);
+  if (!session) {
     res.status(401).json({ ok: false, error: "Unauthorized" });
     return;
   }
-  res.json({ ok: true, loginId });
+  res.json({
+    ok: true,
+    loginId: session.loginId,
+    email: session.email,
+    provider: session.provider
+  });
+});
+app.get("/api/push/config", (_req, res) => {
+  const status = getPushStatus();
+  res.json({
+    ok: true,
+    publicKey: getPublicVapidKey(),
+    configured: status.configured,
+    subscriptionCount: status.subscriptionCount,
+    firestoreSyncEnabled: status.firestoreSyncEnabled
+  });
+});
+app.post("/api/push/subscribe", requireAuth, (req, res) => {
+  const session = req.sessionInfo;
+  const sub = req.body?.subscription ?? req.body;
+  const endpoint = typeof sub?.endpoint === "string" ? sub.endpoint.trim() : "";
+  const p256dh = typeof sub?.keys?.p256dh === "string" ? sub.keys.p256dh.trim() : "";
+  const authKey = typeof sub?.keys?.auth === "string" ? sub.keys.auth.trim() : "";
+  if (!endpoint || !p256dh || !authKey || !endpoint.startsWith("https://")) {
+    res.status(400).json({ ok: false, error: "Invalid push subscription payload" });
+    return;
+  }
+  const saved = savePushSubscription({
+    endpoint,
+    expirationTime: typeof sub?.expirationTime === "number" ? sub.expirationTime : null,
+    keys: { p256dh, auth: authKey },
+    userEmail: session?.email,
+    loginId: session?.loginId,
+    userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : void 0
+  });
+  res.json({ ok: true, subscription: saved, status: getPushStatus() });
+});
+app.post("/api/push/unsubscribe", requireAuth, (req, res) => {
+  const endpoint = typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : "";
+  if (!endpoint) {
+    res.status(400).json({ ok: false, error: "endpoint is required" });
+    return;
+  }
+  const removed = removePushSubscription(endpoint);
+  res.json({ ok: true, removed, status: getPushStatus() });
+});
+app.post("/api/push/test", requireAuth, async (_req, res) => {
+  const result = await sendPushToAll({
+    title: "Rahul's Call-Put \u2022 Push Alerts Active",
+    body: "Background trading notifications are working across your signed-in devices.",
+    tag: "callput-test",
+    url: "/"
+  });
+  res.json({ ok: true, ...result });
+});
+app.post("/api/store/hydrate", requireAuth, ensureMarketMiddleware, (req, res) => {
+  const body = req.body ?? {};
+  let changed = false;
+  if (body.settings && typeof body.settings === "object" && body.settings.indices && body.settings.mcx && body.settings.stocks) {
+    const incoming = body.settings;
+    currentSettings = {
+      indices: { ...DEFAULT_SETTINGS.indices, ...incoming.indices },
+      mcx: { ...DEFAULT_SETTINGS.mcx, ...incoming.mcx },
+      stocks: { ...DEFAULT_SETTINGS.stocks, ...incoming.stocks },
+      aiDigital: { ...DEFAULT_SETTINGS.aiDigital, ...incoming.aiDigital },
+      execution: {
+        ...DEFAULT_SETTINGS.execution,
+        ...incoming.execution,
+        tickIntervalMs: Math.min(250, Math.max(200, incoming.execution?.tickIntervalMs ?? 200))
+      },
+      scripts: Array.isArray(incoming.scripts) && incoming.scripts.length > 0 ? incoming.scripts : currentSettings.scripts
+    };
+    saveSettings(currentSettings);
+    changed = true;
+  }
+  if (Array.isArray(body.openSignals) && body.openSignals.length > 0 && store.openSignals.length === 0) {
+    store.openSignals = body.openSignals;
+    changed = true;
+  }
+  if (Array.isArray(body.contractOverSignals) && body.contractOverSignals.length > 0) {
+    const existingIds = new Set(store.contractOverSignals.map((s) => s.id));
+    for (const s of body.contractOverSignals) {
+      if (s && s.id && !existingIds.has(s.id)) {
+        store.contractOverSignals.push(s);
+        existingIds.add(s.id);
+        changed = true;
+      }
+    }
+  }
+  if (body.dailyArchive && typeof body.dailyArchive === "object") {
+    for (const [k, v] of Object.entries(body.dailyArchive)) {
+      if (v && !store.dailyArchive[k]) {
+        store.dailyArchive[k] = v;
+        changed = true;
+      }
+    }
+  }
+  if (Array.isArray(body.massages) && body.massages.length > 0) {
+    const existingIds = new Set(store.massages.map((m) => m.id));
+    for (const m of body.massages) {
+      if (m && m.id && !existingIds.has(m.id)) {
+        store.massages.push(m);
+        existingIds.add(m.id);
+        changed = true;
+      }
+    }
+  }
+  if (body.lifetime && typeof body.lifetime === "object") {
+    replaceLifetimeLedger(body.lifetime);
+    changed = true;
+  }
+  if (changed) {
+    deduplicateStoreSignals(store);
+    purgeOldMassages(store);
+    saveStore(store);
+  }
+  const snapshot = engine.getDashboardSnapshot();
+  broadcastFn({ type: "SNAPSHOT", snapshot });
+  res.json({ ok: true, hydrated: changed, snapshot });
 });
 app.post("/api/auth/change-password", (req, res) => {
   const loginId = typeof req.body?.loginId === "string" ? req.body.loginId : "";

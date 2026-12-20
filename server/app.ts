@@ -11,18 +11,31 @@ import {
   changePassword,
   initAuth,
   logoutSession,
+  SessionInfo,
+  verifyGoogleLogin,
   verifyLogin,
-  verifySessionToken,
+  verifySessionDetails,
 } from './auth.ts';
 import {
+  deduplicateStoreSignals,
   loadSettings,
   loadStore,
   purgeExpiredContractOver,
   purgeOldMassages,
+  replaceLifetimeLedger,
   saveSettings,
+  saveStore,
 } from './storage.ts';
 import { getIstParts, analyzeScriptIndicators } from './indicators.ts';
+import { getTradingSessionStatus } from './marketHours.ts';
 import { MarketDataManager } from './marketData.ts';
+import {
+  getPublicVapidKey,
+  getPushStatus,
+  removePushSubscription,
+  savePushSubscription,
+  sendPushToAll,
+} from './pushService.ts';
 import { SignalEngine } from './signalEngine.ts';
 
 export const IS_SERVERLESS = Boolean(process.env.VERCEL);
@@ -53,6 +66,23 @@ export const engine = new SignalEngine(
   () => currentSettings,
   (pkt: SignalEventPacket) => {
     broadcastFn(pkt);
+    if (
+      (pkt.type === 'NEW_SIGNAL' || pkt.type === 'SIGNAL_CLOSED' || pkt.type === 'SIGNAL_UPDATED') &&
+      pkt.alertTitle &&
+      pkt.alertMessage
+    ) {
+      void sendPushToAll({
+        title: pkt.alertTitle,
+        body: pkt.alertMessage,
+        tag: pkt.signal ? `sig-${pkt.signal.id}-${pkt.type}` : `callput-${Date.now()}`,
+        url: '/',
+        data: {
+          type: pkt.type,
+          signalId: pkt.signal?.id,
+          scriptId: pkt.signal?.scriptId,
+        },
+      });
+    }
   }
 );
 
@@ -133,6 +163,7 @@ export function runTickCycle(emitBroadcast = true): TickUpdatePacket {
     accuracyInd1: engine.getAccuracyByType("Rahul's Ind 1"),
     accuracyInd2: engine.getAccuracyByType("Rahul's Ind 2"),
     mcxStatus: engine.computeMcxStatus(nowMs),
+    tradingStatus: getTradingSessionStatus(nowMs),
     breadth: engine.computeBreadth(),
     optionDepth: market.getAllOptionDepth5(nowMs),
   };
@@ -155,13 +186,17 @@ function extractBearerToken(req: express.Request): string | null {
   return null;
 }
 
+function getRequestSession(req: express.Request): SessionInfo | null {
+  return verifySessionDetails(extractBearerToken(req));
+}
+
 const requireAuth: express.RequestHandler = (req, res, next) => {
-  const token = extractBearerToken(req);
-  const loginId = verifySessionToken(token);
-  if (!loginId) {
+  const session = getRequestSession(req);
+  if (!session) {
     res.status(401).json({ error: 'Authentication required' });
     return;
   }
+  (req as express.Request & { sessionInfo?: SessionInfo }).sessionInfo = session;
   next();
 };
 
@@ -198,13 +233,160 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ ok: true, token: result.token, loginId: result.loginId });
 });
 
+app.post('/api/auth/google', async (req, res) => {
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+  const result = await verifyGoogleLogin(idToken);
+  if (!result.ok) {
+    res.status(result.status).json({ ok: false, error: result.error });
+    return;
+  }
+  res.json({
+    ok: true,
+    token: result.token,
+    loginId: result.loginId,
+    email: result.email,
+    provider: 'google',
+  });
+});
+
 app.get('/api/auth/me', (req, res) => {
-  const loginId = verifySessionToken(extractBearerToken(req));
-  if (!loginId) {
+  const session = getRequestSession(req);
+  if (!session) {
     res.status(401).json({ ok: false, error: 'Unauthorized' });
     return;
   }
-  res.json({ ok: true, loginId });
+  res.json({
+    ok: true,
+    loginId: session.loginId,
+    email: session.email,
+    provider: session.provider,
+  });
+});
+
+// Web Push public key & device subscription management
+app.get('/api/push/config', (_req, res) => {
+  const status = getPushStatus();
+  res.json({
+    ok: true,
+    publicKey: getPublicVapidKey(),
+    configured: status.configured,
+    subscriptionCount: status.subscriptionCount,
+    firestoreSyncEnabled: status.firestoreSyncEnabled,
+  });
+});
+
+app.post('/api/push/subscribe', requireAuth, (req, res) => {
+  const session = (req as express.Request & { sessionInfo?: SessionInfo }).sessionInfo;
+  const sub = req.body?.subscription ?? req.body;
+  const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint.trim() : '';
+  const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh.trim() : '';
+  const authKey = typeof sub?.keys?.auth === 'string' ? sub.keys.auth.trim() : '';
+  if (!endpoint || !p256dh || !authKey || !endpoint.startsWith('https://')) {
+    res.status(400).json({ ok: false, error: 'Invalid push subscription payload' });
+    return;
+  }
+  const saved = savePushSubscription({
+    endpoint,
+    expirationTime: typeof sub?.expirationTime === 'number' ? sub.expirationTime : null,
+    keys: { p256dh, auth: authKey },
+    userEmail: session?.email,
+    loginId: session?.loginId,
+    userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+  });
+  res.json({ ok: true, subscription: saved, status: getPushStatus() });
+});
+
+app.post('/api/push/unsubscribe', requireAuth, (req, res) => {
+  const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
+  if (!endpoint) {
+    res.status(400).json({ ok: false, error: 'endpoint is required' });
+    return;
+  }
+  const removed = removePushSubscription(endpoint);
+  res.json({ ok: true, removed, status: getPushStatus() });
+});
+
+app.post('/api/push/test', requireAuth, async (_req, res) => {
+  const result = await sendPushToAll({
+    title: "Rahul's Call-Put • Push Alerts Active",
+    body: 'Background trading notifications are working across your signed-in devices.',
+    tag: 'callput-test',
+    url: '/',
+  });
+  res.json({ ok: true, ...result });
+});
+
+// Hydrate server memory from Firestore after cold starts or on new devices
+app.post('/api/store/hydrate', requireAuth, ensureMarketMiddleware, (req, res) => {
+  const body = req.body ?? {};
+  let changed = false;
+
+  if (body.settings && typeof body.settings === 'object' && body.settings.indices && body.settings.mcx && body.settings.stocks) {
+    const incoming = body.settings as ModuleSettings;
+    currentSettings = {
+      indices: { ...DEFAULT_SETTINGS.indices, ...incoming.indices },
+      mcx: { ...DEFAULT_SETTINGS.mcx, ...incoming.mcx },
+      stocks: { ...DEFAULT_SETTINGS.stocks, ...incoming.stocks },
+      aiDigital: { ...DEFAULT_SETTINGS.aiDigital, ...incoming.aiDigital },
+      execution: {
+        ...DEFAULT_SETTINGS.execution,
+        ...incoming.execution,
+        tickIntervalMs: Math.min(250, Math.max(200, incoming.execution?.tickIntervalMs ?? 200)),
+      },
+      scripts:
+        Array.isArray(incoming.scripts) && incoming.scripts.length > 0
+          ? incoming.scripts
+          : currentSettings.scripts,
+    };
+    saveSettings(currentSettings);
+    changed = true;
+  }
+
+  if (Array.isArray(body.openSignals) && body.openSignals.length > 0 && store.openSignals.length === 0) {
+    store.openSignals = body.openSignals;
+    changed = true;
+  }
+  if (Array.isArray(body.contractOverSignals) && body.contractOverSignals.length > 0) {
+    const existingIds = new Set(store.contractOverSignals.map((s) => s.id));
+    for (const s of body.contractOverSignals) {
+      if (s && s.id && !existingIds.has(s.id)) {
+        store.contractOverSignals.push(s);
+        existingIds.add(s.id);
+        changed = true;
+      }
+    }
+  }
+  if (body.dailyArchive && typeof body.dailyArchive === 'object') {
+    for (const [k, v] of Object.entries(body.dailyArchive)) {
+      if (v && !store.dailyArchive[k]) {
+        store.dailyArchive[k] = v as typeof store.dailyArchive[string];
+        changed = true;
+      }
+    }
+  }
+  if (Array.isArray(body.massages) && body.massages.length > 0) {
+    const existingIds = new Set(store.massages.map((m) => m.id));
+    for (const m of body.massages) {
+      if (m && m.id && !existingIds.has(m.id)) {
+        store.massages.push(m);
+        existingIds.add(m.id);
+        changed = true;
+      }
+    }
+  }
+  if (body.lifetime && typeof body.lifetime === 'object') {
+    replaceLifetimeLedger(body.lifetime);
+    changed = true;
+  }
+
+  if (changed) {
+    deduplicateStoreSignals(store);
+    purgeOldMassages(store);
+    saveStore(store);
+  }
+  const snapshot = engine.getDashboardSnapshot();
+  broadcastFn({ type: 'SNAPSHOT', snapshot } satisfies SignalEventPacket);
+  res.json({ ok: true, hydrated: changed, snapshot });
 });
 
 app.post('/api/auth/change-password', (req, res) => {

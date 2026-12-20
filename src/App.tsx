@@ -36,18 +36,36 @@ import { LoginPage } from './components/LoginPage';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { formatNumber } from './utils/format';
 import { authFetch, clearAuthToken, getAuthToken } from './utils/auth';
+import { initFirebaseAnalytics, signOutFirebase } from './lib/firebase';
+import {
+  loadFirestoreBundle,
+  syncSnapshotToFirestore,
+} from './lib/firestoreStore';
+import {
+  getExistingPushSubscription,
+  registerAppServiceWorker,
+  sendTestWebPush,
+  subscribeToWebPush,
+  unsubscribeFromWebPush,
+} from './lib/webPush';
+import { apiUrl } from './utils/auth';
 
 export function App() {
   const [authToken, setAuthTokenState] = useState<string | null>(() => getAuthToken());
   const [authLoginId, setAuthLoginId] = useState<string>('RAHUL');
+  const [authEmail, setAuthEmail] = useState<string | null>(null);
   const [authChecking, setAuthChecking] = useState<boolean>(() => Boolean(getAuthToken()));
   const [changePwdOpen, setChangePwdOpen] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [firestoreHydrated, setFirestoreHydrated] = useState(false);
 
   const {
     snapshot,
     connected,
     ticksPerSec,
     toasts,
+    pushToast,
     dismissToast,
     togglePin,
     closeSignal,
@@ -68,9 +86,14 @@ export function App() {
       try {
         const res = await authFetch('/api/auth/me');
         if (res.ok && active) {
-          const j = (await res.json()) as { ok?: boolean; loginId?: string };
+          const j = (await res.json()) as {
+            ok?: boolean;
+            loginId?: string;
+            email?: string;
+          };
           if (j.ok && j.loginId) {
             setAuthLoginId(j.loginId);
+            setAuthEmail(j.email ?? null);
             setAuthTokenState(existing);
           } else {
             clearAuthToken();
@@ -94,14 +117,107 @@ export function App() {
     };
   }, []);
 
+  // Register Service Worker, Analytics & check existing Web Push subscription once
+  useEffect(() => {
+    initFirebaseAnalytics();
+    void registerAppServiceWorker();
+    void getExistingPushSubscription().then((sub) => {
+      setPushSubscribed(Boolean(sub));
+    });
+  }, []);
+
+  // Hydrate server memory from Firestore (call-put DB) when signed in with Firebase Auth
+  useEffect(() => {
+    if (!authToken || !authEmail || firestoreHydrated) return;
+    let active = true;
+    void (async () => {
+      const bundle = await loadFirestoreBundle();
+      if (!active) return;
+      if (bundle) {
+        try {
+          await authFetch('/api/store/hydrate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(bundle),
+          });
+        } catch {
+          // ignore transient hydration error
+        }
+      }
+      if (active) setFirestoreHydrated(true);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [authToken, authEmail, firestoreHydrated]);
+
+  // Debounced sync of settings, signals, daily positions, massages & lifetime stats into Firestore
+  useEffect(() => {
+    if (!authToken || !authEmail || !snapshot) return;
+    const t = setTimeout(() => {
+      void syncSnapshotToFirestore(snapshot);
+    }, 2200);
+    return () => clearTimeout(t);
+  }, [
+    authToken,
+    authEmail,
+    snapshot?.openSignals,
+    snapshot?.contractOverSignals,
+    snapshot?.massages,
+    snapshot?.settings,
+    snapshot?.lifetimeBest,
+  ]);
+
+  const handleTogglePush = async () => {
+    if (!authToken || pushBusy) return;
+    setPushBusy(true);
+    try {
+      if (pushSubscribed) {
+        await unsubscribeFromWebPush({ apiBase: apiUrl(''), authToken });
+        setPushSubscribed(false);
+        pushToast({
+          kind: 'INFO',
+          title: 'Background Push Disabled',
+          message: 'This device will no longer receive closed-app trading alerts.',
+        });
+        return;
+      }
+      const res = await subscribeToWebPush({ apiBase: apiUrl(''), authToken });
+      if (!res.ok) {
+        pushToast({
+          kind: 'SL',
+          title: 'Push Alerts Unavailable',
+          message: res.error || 'Could not enable push notifications.',
+        });
+        return;
+      }
+      setPushSubscribed(true);
+      if (res.serverConfigured) {
+        await sendTestWebPush({ apiBase: apiUrl(''), authToken });
+      }
+      pushToast({
+        kind: 'WIN',
+        title: 'Background Push Alerts Active',
+        message: res.serverConfigured
+          ? 'This device will receive live alerts even when the app is closed.'
+          : 'Subscribed! Add VAPID_PRIVATE_KEY on Vercel env vars to deliver closed-app pushes.',
+      });
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await authFetch('/api/auth/logout', { method: 'POST' });
     } catch {
       // ignore network error
     }
+    await signOutFirebase();
     clearAuthToken();
     setAuthTokenState(null);
+    setAuthEmail(null);
+    setFirestoreHydrated(false);
     setChangePwdOpen(false);
     setSettingsOpen(false);
   };
@@ -187,6 +303,29 @@ export function App() {
     );
   }, [snapshot, dashboardScriptId]);
 
+  const dashboardMatchedSignal = useMemo(() => {
+    if (!snapshot || !dashboardTicker) return null;
+    return (
+      snapshot.openSignals.find((s) => s.scriptId === dashboardTicker.id) ??
+      snapshot.contractOverSignals.find((s) => s.scriptId === dashboardTicker.id) ??
+      null
+    );
+  }, [snapshot, dashboardTicker]);
+
+  const universalMatchedSignal = useMemo(() => {
+    if (!snapshot || !selectedSearchItem) return null;
+    const key = selectedSearchItem.builtInScriptId || selectedSearchItem.symbol;
+    return (
+      snapshot.openSignals.find(
+        (s) => s.scriptId === key || s.scriptName.toUpperCase() === key.toUpperCase()
+      ) ??
+      snapshot.contractOverSignals.find(
+        (s) => s.scriptId === key || s.scriptName.toUpperCase() === key.toUpperCase()
+      ) ??
+      null
+    );
+  }, [snapshot, selectedSearchItem]);
+
   const filterSignals = (list: TradeSignal[]) => {
     const q = searchQuery.trim().toLowerCase();
     return list.filter((s) => {
@@ -221,8 +360,10 @@ export function App() {
       <LoginPage
         theme={theme}
         onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-        onLoginSuccess={(id, token) => {
+        onLoginSuccess={(id, token, meta) => {
           setAuthLoginId(id);
+          setAuthEmail(meta?.email ?? null);
+          setFirestoreHydrated(false);
           setAuthTokenState(token);
         }}
       />
@@ -262,18 +403,24 @@ export function App() {
   const stockTickers = snapshot.tickers.filter((t) => t.segment === 'STOCK');
 
   const handleOpenSignal = (sig: TradeSignal) => {
+    setSelectedSearchItem(null);
+    setTabsMaximized(false);
     setSelectedTickerId(null);
     setSelectedMassageSignal(null);
     setSelectedSignalId(sig.id);
   };
 
   const handleOpenTickerFull = (t: TickerQuote) => {
+    setSelectedSearchItem(null);
+    setTabsMaximized(false);
     setSelectedSignalId(null);
     setSelectedMassageSignal(null);
     setSelectedTickerId(t.id);
   };
 
   const handleOpenMassage = (msg: MassageEntry) => {
+    setSelectedSearchItem(null);
+    setTabsMaximized(false);
     setSelectedTickerId(null);
     if (msg.signalSnapshot) {
       setSelectedSignalId(msg.signalSnapshot.id);
@@ -293,10 +440,15 @@ export function App() {
         feedMode={snapshot.feedMode}
         soundEnabled={snapshot.settings.execution.soundEnabled}
         dataSourceLabel={snapshot.dataSourceLabel}
+        tradingStatus={snapshot.tradingStatus}
         theme={theme}
         openCount={snapshot.openSignals.length}
         netPnlRs={snapshot.accuracy.netPnlRs}
         searchQuery={searchQuery}
+        authEmail={authEmail}
+        pushSubscribed={pushSubscribed}
+        pushBusy={pushBusy}
+        onTogglePush={() => void handleTogglePush()}
         onSearchChange={setSearchQuery}
         onJumpToNotifications={() => setActiveTab('NOTIFICATION')}
         onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
@@ -347,6 +499,22 @@ export function App() {
         />
 
         <main className="mx-auto min-w-0 flex-1 max-w-[1600px] space-y-3 px-2.5 pb-20 pt-3 sm:space-y-4 sm:px-5 sm:py-4 lg:pb-4">
+          {snapshot.feedMode === 'LIVE_HYBRID' &&
+            snapshot.tradingStatus &&
+            (snapshot.tradingStatus.isTradingHoliday ||
+              snapshot.tradingStatus.isWeekend ||
+              !snapshot.tradingStatus.isInd2WindowOpen) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/50 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200">
+                <span>
+                  {snapshot.tradingStatus.ind2BlockReason ||
+                    "Rahul's Ind 2 suggestions run strictly 9:00 AM – 11:30 PM IST (no suggestions on holidays)."}
+                </span>
+                <span className="font-mono-num shrink-0 text-[10px] font-bold opacity-80">
+                  Ind 2 Window: {snapshot.tradingStatus.ind2WindowLabel}
+                </span>
+              </div>
+            )}
+
           {/* 1. Top 7 Live Index Cards in One Single Row */}
           <IndexTickerStrip
             tickers={snapshot.tickers}
@@ -379,6 +547,7 @@ export function App() {
             <div className="lg:col-span-7 xl:col-span-8">
               <DashboardChartCard
                 ticker={dashboardTicker}
+                signal={dashboardMatchedSignal}
                 theme={theme}
                 onExpandFullScreen={handleOpenTickerFull}
               />
@@ -640,6 +809,7 @@ export function App() {
       {selectedSearchItem && (
         <UniversalChartModal
           item={selectedSearchItem}
+          signal={universalMatchedSignal}
           theme={theme}
           onClose={() => setSelectedSearchItem(null)}
         />

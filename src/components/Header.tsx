@@ -3,6 +3,7 @@ import {
   Activity,
   Bell,
   BellOff,
+  BellRing,
   KeyRound,
   Loader2,
   LogOut,
@@ -15,7 +16,12 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { FeedMode, ThemeMode, UniversalSearchItem } from '../../shared/types';
+import {
+  FeedMode,
+  ThemeMode,
+  TradingSessionStatus,
+  UniversalSearchItem,
+} from '../../shared/types';
 import { formatInr, formatNumber } from '../utils/format';
 import { authFetch } from '../utils/auth';
 
@@ -25,10 +31,15 @@ interface HeaderProps {
   feedMode: FeedMode;
   soundEnabled: boolean;
   dataSourceLabel: string;
+  tradingStatus?: TradingSessionStatus;
   theme: ThemeMode;
   openCount: number;
   netPnlRs: number;
   searchQuery: string;
+  authEmail?: string | null;
+  pushSubscribed?: boolean;
+  pushBusy?: boolean;
+  onTogglePush?: () => void;
   onSearchChange: (q: string) => void;
   onJumpToNotifications: () => void;
   onToggleTheme: () => void;
@@ -47,10 +58,15 @@ export const Header: React.FC<HeaderProps> = ({
   feedMode,
   soundEnabled,
   dataSourceLabel,
+  tradingStatus,
   theme,
   openCount,
   netPnlRs,
   searchQuery,
+  authEmail,
+  pushSubscribed = false,
+  pushBusy = false,
+  onTogglePush,
   onSearchChange,
   onJumpToNotifications,
   onToggleTheme,
@@ -144,8 +160,13 @@ export const Header: React.FC<HeaderProps> = ({
                 </h1>
                 <span className="hidden shrink-0 items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400 sm:inline-flex">
                   <Radio className="h-2.5 w-2.5 animate-pulse" />
-                  {ticksPerSec > 0 ? `${ticksPerSec} Hz STREAM` : '4–5 Hz STREAM'}
+                  {ticksPerSec > 0 ? `${ticksPerSec} Hz STREAM` : '5 Hz STREAM'}
                 </span>
+                {tradingStatus?.isTradingHoliday && (
+                  <span className="hidden shrink-0 rounded-full border border-amber-400/50 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 md:inline-flex">
+                    Holiday: {tradingStatus.holidayName}
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="inline-flex shrink-0 items-center gap-1 text-[9px] font-bold text-emerald-700 dark:text-emerald-400 sm:hidden">
@@ -270,6 +291,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onOpenSettings}
               className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-gray-300 bg-gray-900 px-3 py-1.5 text-left text-xs text-white transition hover:bg-gray-800 dark:border-[#283631] dark:bg-[#18211e] dark:hover:bg-[#1f2c27]"
+              title={authEmail ? `Signed in as ${authEmail}` : 'Rules & Setup'}
             >
               <img
                 src="/logo.jpg"
@@ -278,7 +300,9 @@ export const Header: React.FC<HeaderProps> = ({
               />
               <div className="leading-tight">
                 <div className="font-bold">Rahul</div>
-                <div className="text-[9px] text-emerald-400">Rules &amp; Setup</div>
+                <div className="max-w-[110px] truncate text-[9px] text-emerald-400">
+                  {authEmail ? authEmail : 'Rules & Setup'}
+                </div>
               </div>
               <SlidersHorizontal className="ml-1 h-3.5 w-3.5 text-slate-400" />
             </button>
@@ -474,6 +498,28 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="sm:hidden">Scan</span>
                 <span className="hidden sm:inline">Scan Now</span>
               </button>
+
+              {onTogglePush && (
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={onTogglePush}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition disabled:opacity-60 ${
+                    pushSubscribed
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'border-gray-300 bg-gray-50 text-gray-600 dark:border-[#24322d] dark:bg-[#161f1c] dark:text-slate-300'
+                  }`}
+                  title={
+                    pushSubscribed
+                      ? 'Background Push Alerts ON (click to manage)'
+                      : 'Enable Background Push Alerts on this device'
+                  }
+                  aria-label={pushSubscribed ? 'Background Push ON' : 'Enable Background Push'}
+                >
+                  <BellRing className={`h-3.5 w-3.5 ${pushSubscribed ? 'text-emerald-500' : ''}`} />
+                  <span className="hidden md:inline">{pushSubscribed ? 'Push ON' : 'Push'}</span>
+                </button>
+              )}
 
               <button
                 type="button"

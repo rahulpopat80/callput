@@ -116,6 +116,7 @@ export function useMarketStream(authToken: string | null) {
           accuracyInd1: msg.accuracyInd1 as AccuracyMetrics,
           accuracyInd2: msg.accuracyInd2 as AccuracyMetrics,
           mcxStatus: msg.mcxStatus as McxSessionStatus,
+          tradingStatus: msg.tradingStatus ?? prev.tradingStatus,
           breadth: msg.breadth as HeavyweightBreadth[],
           optionDepth: msg.optionDepth ?? prev.optionDepth,
           serverTimeMs: msg.serverTimeMs,
@@ -127,7 +128,9 @@ export function useMarketStream(authToken: string | null) {
     };
 
     const runHttpPollTick = async () => {
-      if (unmounted || pollingInFlight) return;
+      if (unmounted || pollingInFlight || (typeof document !== 'undefined' && document.hidden)) {
+        return;
+      }
       pollingInFlight = true;
       try {
         const res = await authFetch('/api/tick');
@@ -152,7 +155,7 @@ export function useMarketStream(authToken: string | null) {
       void runHttpPollTick();
       pollTimer = setInterval(() => {
         void runHttpPollTick();
-      }, 2000);
+      }, 250);
     };
 
     const stopPolling = () => {
@@ -365,6 +368,7 @@ export function useMarketStream(authToken: string | null) {
     connected,
     ticksPerSec,
     toasts,
+    pushToast,
     dismissToast,
     togglePin,
     closeSignal,

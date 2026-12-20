@@ -8,6 +8,7 @@ import {
   UniversalSearchItem,
 } from '../shared/types.ts';
 import { computeExpiryForScript, getIstParts } from './indicators.ts';
+import { getHolidayInfo } from './marketHours.ts';
 
 interface YahooMeta {
   regularMarketPrice?: number;
@@ -174,7 +175,7 @@ export class MarketDataManager {
 
   public async refreshLiveOnDemand(nowMs = Date.now()): Promise<void> {
     const tasks: Promise<unknown>[] = [];
-    if (nowMs - this.lastOnDemandQuoteMs >= 1500) {
+    if (nowMs - this.lastOnDemandQuoteMs >= 200) {
       this.lastOnDemandQuoteMs = nowMs;
       tasks.push(this.pollSwissquoteAndParity(), this.syncOfficialExchangeQuotes(false));
     }
@@ -209,6 +210,8 @@ export class MarketDataManager {
       return true;
     }
     if (ist.weekday === 0 || ist.weekday === 6) return false;
+    const holiday = getHolidayInfo(nowMs);
+    if (holiday.isHoliday) return false;
     if (script.segment === 'MCX') {
       return ist.minutesOfDay >= 9 * 60 && ist.minutesOfDay <= 23 * 60 + 55;
     }
@@ -265,16 +268,20 @@ export class MarketDataManager {
       },
       nowMs
     );
+    const holiday = getHolidayInfo(nowMs);
+    const holidayTag = holiday.isHoliday ? ` • HOLIDAY: ${holiday.holidayName}` : '';
     const feeds = [
       nseOpen
-        ? `${this.isGrowwOnline ? 'Groww PRIMARY' : 'NSE/BSE'} LIVE`
-        : `${this.isGrowwOnline ? 'Groww Close' : 'NSE/BSE Closed'}`,
+        ? `${this.isGrowwOnline ? 'Groww PRIMARY' : 'NSE/BSE'} LIVE (5 Hz)`
+        : `${holiday.isHoliday ? 'NSE/BSE Holiday' : this.isGrowwOnline ? 'Groww Close' : 'NSE/BSE Closed'}`,
       mcxOpen
-        ? `MCX${this.isMoneycontrolOnline ? '+MC' : ''}${this.isSwissquoteOnline ? '+Swissquote 4–5Hz' : ''} LIVE`
-        : 'MCX Closed',
+        ? `MCX${this.isMoneycontrolOnline ? '+MC' : ''}${this.isSwissquoteOnline ? '+Swissquote 5Hz' : ''} LIVE`
+        : holiday.isHoliday
+          ? 'MCX Holiday'
+          : 'MCX Closed',
       this.isSwissquoteOnline ? 'USD Spot Swissquote+Yahoo LIVE' : 'Yahoo GC=F/SI=F',
     ];
-    return `Public Feeds (${feeds.join(' • ')})`;
+    return `Public Feeds (${feeds.join(' • ')})${holidayTag}`;
   }
 
   public getState(scriptId: string): ScriptMarketState | undefined {
