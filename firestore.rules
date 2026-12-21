@@ -43,10 +43,10 @@ service cloud.firestore {
     }
 
     match /push_subscriptions/{subId} {
-      allow read, create, update: if isAllowedUser()
+      allow read, delete: if isAllowedUser();
+      allow create, update: if isAllowedUser()
         && request.resource.data.endpoint is string
         && request.resource.data.endpoint.matches('^https://.*');
-      allow delete: if isAllowedUser();
     }
 
     // Default deny everything else

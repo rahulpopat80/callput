@@ -132,15 +132,27 @@ export function App() {
     });
   }, []);
 
-  // Automatically re-sync this signed-in device's push token if permission is already granted
+  // Automatically re-sync this signed-in device's push token on sign-in and whenever app returns to foreground
   useEffect(() => {
     if (!authToken) return;
     let active = true;
-    void syncExistingPushSubscription({ apiBase: apiUrl(''), authToken }).then((ok) => {
-      if (active && ok) setPushSubscribed(true);
-    });
+    const syncDevice = () => {
+      void syncExistingPushSubscription({ apiBase: apiUrl(''), authToken }).then((ok) => {
+        if (active && ok) setPushSubscribed(true);
+      });
+    };
+    syncDevice();
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden) syncDevice();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
     return () => {
       active = false;
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
     };
   }, [authToken]);
 
@@ -186,6 +198,49 @@ export function App() {
     snapshot?.lifetimeBest,
   ]);
 
+  const handleSendTestPush = useCallback(async () => {
+    if (!authToken) {
+      return { ok: false, error: 'Not signed in' };
+    }
+    const testRes = await sendTestWebPush({ apiBase: apiUrl(''), authToken });
+    const sentCount = testRes.sent ?? 0;
+    const failedCount = testRes.failed ?? 0;
+    const missing = testRes.missingEnv ?? [];
+    const firstErr =
+      testRes.vapidError ||
+      testRes.firestoreError ||
+      testRes.errorDetails?.[0] ||
+      testRes.error ||
+      null;
+
+    if (sentCount > 0 && failedCount === 0 && !testRes.firestoreError) {
+      pushToast({
+        kind: 'WIN',
+        title: `Test Push Sent (${sentCount} device${sentCount === 1 ? '' : 's'})`,
+        message: missing.includes('FIREBASE_SERVICE_ACCOUNT_JSON')
+          ? 'Delivered locally! Add FIREBASE_SERVICE_ACCOUNT_JSON on Vercel for permanent multi-device sync.'
+          : 'Delivered to all registered signed-in devices!',
+      });
+    } else if (sentCount > 0) {
+      pushToast({
+        kind: 'INFO',
+        title: `Partial Push Delivery (${sentCount} sent, ${failedCount} failed)`,
+        message: firstErr || 'Check Push Diagnostics in Settings for device details.',
+      });
+    } else {
+      pushToast({
+        kind: 'SL',
+        title: 'Test Push Not Delivered',
+        message:
+          firstErr ||
+          (missing.length > 0
+            ? `Missing on server: ${missing.join(', ')}`
+            : 'No registered push devices found — enable alerts on this device first.'),
+      });
+    }
+    return testRes;
+  }, [authToken, pushToast]);
+
   const handleTogglePush = async () => {
     if (!authToken || pushBusy) return;
     setPushBusy(true);
@@ -211,34 +266,18 @@ export function App() {
       }
       setPushSubscribed(true);
       if (res.serverConfigured) {
-        const testRes = await sendTestWebPush({ apiBase: apiUrl(''), authToken });
-        const sentCount = testRes.sent ?? 0;
-        const missing = testRes.missingEnv ?? res.missingEnv ?? [];
-        if (sentCount > 0) {
-          pushToast({
-            kind: 'WIN',
-            title: 'Background Push Alerts Active',
-            message:
-              missing.includes('FIREBASE_SERVICE_ACCOUNT_JSON')
-                ? `Test push sent to ${sentCount} device(s). Add FIREBASE_SERVICE_ACCOUNT_JSON on Vercel so all devices sync permanently.`
-                : `Test push delivered to ${sentCount} signed-in device(s) — works even when app is closed!`,
-          });
-        } else {
-          pushToast({
-            kind: 'INFO',
-            title: 'Subscribed — Delivery Needs Setup',
-            message:
-              missing.length > 0
-                ? `Missing on server: ${missing.join(', ')}. Add in Vercel Environment Variables.`
-                : 'Device registered! Could not confirm push delivery yet — check browser notification settings.',
-          });
-        }
+        await handleSendTestPush();
       } else {
+        const missing = res.missingEnv ?? [];
         pushToast({
           kind: 'INFO',
-          title: 'Subscribed — Server Key Missing',
+          title: 'Device Subscribed — Server Setup Needed',
           message:
-            'Add VAPID_PRIVATE_KEY (and FIREBASE_SERVICE_ACCOUNT_JSON for multi-device sync) in Vercel Environment Variables.',
+            res.vapidError ||
+            res.firestoreError ||
+            (missing.length > 0
+              ? `Missing on server: ${missing.join(', ')}. Check Settings → Feed, Alerts & Retention.`
+              : 'Open Settings → Feed, Alerts & Retention to inspect push diagnostics.'),
         });
       }
     } finally {
@@ -1120,6 +1159,10 @@ export function App() {
       {settingsOpen && (
         <SettingsModal
           settings={snapshot.settings}
+          pushSubscribed={pushSubscribed}
+          pushBusy={pushBusy}
+          onTogglePush={handleTogglePush}
+          onSendTestPush={handleSendTestPush}
           onClose={() => closeOverlayAndGoBack(() => setSettingsOpen(false))}
           onSave={saveSettings}
           onReset={resetSettings}

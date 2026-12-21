@@ -34,7 +34,6 @@ import { getTradingSessionStatus } from './marketHours.ts';
 import { MarketDataManager } from './marketData.ts';
 import {
   flushPendingPushes,
-  getPublicVapidKey,
   getPushStatusAsync,
   queuePushToAll,
   removePushSubscriptionAsync,
@@ -313,14 +312,19 @@ app.get('/api/auth/me', (req, res) => {
 });
 
 // Web Push public key & device subscription management
-app.get('/api/push/config', async (_req, res) => {
-  const status = await getPushStatusAsync();
+app.get('/api/push/config', async (req, res) => {
+  const refresh = req.query.refresh === '1';
+  const status = await getPushStatusAsync(refresh);
   res.json({
     ok: true,
-    publicKey: getPublicVapidKey(),
+    publicKey: status.publicKey,
     configured: status.configured,
     subscriptionCount: status.subscriptionCount,
     firestoreSyncEnabled: status.firestoreSyncEnabled,
+    firestoreConnected: status.firestoreConnected,
+    firestoreError: status.firestoreError,
+    vapidKeypairValid: status.vapidKeypairValid,
+    vapidError: status.vapidError,
     missingEnv: status.missingEnv,
   });
 });
@@ -335,7 +339,7 @@ app.post('/api/push/subscribe', requireAuth, async (req, res) => {
     res.status(400).json({ ok: false, error: 'Invalid push subscription payload' });
     return;
   }
-  const { record, firestoreSaved } = await savePushSubscriptionAsync({
+  const { record, firestoreSaved, firestoreError } = await savePushSubscriptionAsync({
     endpoint,
     expirationTime: typeof sub?.expirationTime === 'number' ? sub.expirationTime : null,
     keys: { p256dh, auth: authKey },
@@ -343,8 +347,8 @@ app.post('/api/push/subscribe', requireAuth, async (req, res) => {
     loginId: session?.loginId,
     userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
   });
-  const status = await getPushStatusAsync();
-  res.json({ ok: true, subscription: record, firestoreSaved, status });
+  const status = await getPushStatusAsync(false);
+  res.json({ ok: true, subscription: record, firestoreSaved, firestoreError, status });
 });
 
 app.post('/api/push/resubscribe', async (req, res) => {
@@ -377,16 +381,19 @@ app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
     return;
   }
   const removed = await removePushSubscriptionAsync(endpoint);
-  res.json({ ok: true, removed, status: await getPushStatusAsync() });
+  res.json({ ok: true, removed, status: await getPushStatusAsync(true) });
 });
 
 app.post('/api/push/test', requireAuth, async (_req, res) => {
-  const result = await sendPushToAll({
-    title: "Rahul's Call-Put • Push Alerts Active",
-    body: 'Closed-app trading notifications are active across all your signed-in devices.',
-    tag: `callput-test-${Date.now()}`,
-    url: '/tips',
-  });
+  const result = await sendPushToAll(
+    {
+      title: "Rahul's Call-Put • Push Alerts Active",
+      body: 'Trading notifications are active across all your signed-in devices.',
+      tag: `callput-test-${Date.now()}`,
+      url: '/tips',
+    },
+    { bypassCache: true }
+  );
   res.json({ ok: true, ...result });
 });
 
@@ -555,7 +562,7 @@ app.get('/api/tick', requireAuth, ensureMarketMiddleware, async (_req, res, next
     }
     const pkt = runTickCycle(false);
     // Critical on Vercel serverless: wait for any queued Web Push calls before freezing lambda
-    await flushPendingPushes(4500);
+    await flushPendingPushes(9000);
     res.json(pkt);
   } catch (err) {
     next(err);
@@ -727,7 +734,7 @@ app.post('/api/signals/:id/close', requireAuth, ensureMarketMiddleware, async (r
     res.status(404).json({ error: 'Signal not found' });
     return;
   }
-  await flushPendingPushes(5000);
+  await flushPendingPushes(9000);
   const snapshot = engine.getDashboardSnapshot();
   broadcastFn({ type: 'SNAPSHOT', snapshot } satisfies SignalEventPacket);
   res.json(closed);
@@ -740,7 +747,7 @@ app.post('/api/scan', requireAuth, ensureMarketMiddleware, async (_req, res) => 
     const sig = engine.evaluateScriptForNewSignal(script.id, Date.now(), true);
     if (sig) created.push(sig);
   }
-  await flushPendingPushes(6000);
+  await flushPendingPushes(9000);
   const snapshot = engine.getDashboardSnapshot();
   broadcastFn({ type: 'SNAPSHOT', snapshot } satisfies SignalEventPacket);
   res.json({ createdCount: created.length, created, snapshot });

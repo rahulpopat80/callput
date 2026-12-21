@@ -4,6 +4,18 @@ import { savePushSubscriptionToFirestore } from './firestoreStore';
 
 export type PushSupportState = 'supported' | 'unsupported' | 'denied';
 
+export interface PushDiagnosticsClient {
+  publicKey: string;
+  configured: boolean;
+  subscriptionCount: number;
+  firestoreSyncEnabled: boolean;
+  firestoreConnected: boolean;
+  firestoreError: string | null;
+  vapidKeypairValid: boolean;
+  vapidError: string | null;
+  missingEnv: string[];
+}
+
 export interface PushTestResult {
   ok: boolean;
   sent?: number;
@@ -12,7 +24,12 @@ export interface PushTestResult {
   subscriptionCount?: number;
   configured?: boolean;
   firestoreSyncEnabled?: boolean;
+  firestoreConnected?: boolean;
+  firestoreError?: string | null;
+  vapidKeypairValid?: boolean;
+  vapidError?: string | null;
   missingEnv?: string[];
+  errorDetails?: string[];
   error?: string;
 }
 
@@ -58,9 +75,13 @@ export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistrat
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
   try {
     const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    if (reg.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
     void reg.update().catch(() => {});
     return reg;
-  } catch {
+  } catch (err) {
+    console.warn('[Push] Service worker registration failed:', err);
     return null;
   }
 }
@@ -75,29 +96,53 @@ export async function getExistingPushSubscription(): Promise<PushSubscription | 
   }
 }
 
+export async function fetchPushDiagnostics(
+  apiBase: string,
+  refresh = false,
+  fallbackPublicKey?: string
+): Promise<PushDiagnosticsClient> {
+  const defaults: PushDiagnosticsClient = {
+    publicKey: fallbackPublicKey || DEFAULT_PUBLIC_VAPID_KEY,
+    configured: false,
+    subscriptionCount: 0,
+    firestoreSyncEnabled: false,
+    firestoreConnected: false,
+    firestoreError: null,
+    vapidKeypairValid: false,
+    vapidError: null,
+    missingEnv: [],
+  };
+  try {
+    const qs = refresh ? '?refresh=1' : '';
+    const cfgRes = await fetch(`${apiBase}/api/push/config${qs}`);
+    if (!cfgRes.ok) {
+      return { ...defaults, vapidError: `Diagnostics endpoint returned HTTP ${cfgRes.status}` };
+    }
+    const cfg = (await cfgRes.json()) as Partial<PushDiagnosticsClient>;
+    return {
+      publicKey: cfg.publicKey || defaults.publicKey,
+      configured: Boolean(cfg.configured),
+      subscriptionCount: typeof cfg.subscriptionCount === 'number' ? cfg.subscriptionCount : 0,
+      firestoreSyncEnabled: Boolean(cfg.firestoreSyncEnabled),
+      firestoreConnected: Boolean(cfg.firestoreConnected),
+      firestoreError: cfg.firestoreError ?? null,
+      vapidKeypairValid: Boolean(cfg.vapidKeypairValid ?? cfg.configured),
+      vapidError: cfg.vapidError ?? null,
+      missingEnv: Array.isArray(cfg.missingEnv) ? cfg.missingEnv : [],
+    };
+  } catch (err) {
+    return {
+      ...defaults,
+      vapidError: err instanceof Error ? err.message : 'Network error loading push config',
+    };
+  }
+}
+
 async function fetchPushServerConfig(
   apiBase: string,
   fallbackPublicKey?: string
-): Promise<{ publicKey: string; configured: boolean; missingEnv: string[] }> {
-  let publicKey = fallbackPublicKey || DEFAULT_PUBLIC_VAPID_KEY;
-  let configured = false;
-  let missingEnv: string[] = [];
-  try {
-    const cfgRes = await fetch(`${apiBase}/api/push/config`);
-    if (cfgRes.ok) {
-      const cfg = (await cfgRes.json()) as {
-        publicKey?: string;
-        configured?: boolean;
-        missingEnv?: string[];
-      };
-      if (cfg.publicKey) publicKey = cfg.publicKey;
-      configured = Boolean(cfg.configured);
-      missingEnv = Array.isArray(cfg.missingEnv) ? cfg.missingEnv : [];
-    }
-  } catch {
-    // keep default public key
-  }
-  return { publicKey, configured, missingEnv };
+): Promise<PushDiagnosticsClient> {
+  return fetchPushDiagnostics(apiBase, false, fallbackPublicKey);
 }
 
 export async function subscribeToWebPush(opts: {
@@ -110,6 +155,8 @@ export async function subscribeToWebPush(opts: {
   record?: PushSubscriptionRecord;
   serverConfigured?: boolean;
   firestoreSaved?: boolean;
+  firestoreError?: string | null;
+  vapidError?: string | null;
   missingEnv?: string[];
 }> {
   const state = getPushSupportState();
@@ -170,7 +217,8 @@ export async function subscribeToWebPush(opts: {
   const data = (await res.json()) as {
     subscription?: PushSubscriptionRecord;
     firestoreSaved?: boolean;
-    status?: { configured?: boolean; missingEnv?: string[] };
+    firestoreError?: string | null;
+    status?: Partial<PushDiagnosticsClient>;
   };
   let firestoreSaved = Boolean(data.firestoreSaved);
   if (data.subscription) {
@@ -183,6 +231,8 @@ export async function subscribeToWebPush(opts: {
     record: data.subscription,
     serverConfigured: Boolean(data.status?.configured ?? cfg.configured),
     firestoreSaved,
+    firestoreError: data.firestoreError ?? data.status?.firestoreError ?? cfg.firestoreError ?? null,
+    vapidError: data.status?.vapidError ?? cfg.vapidError ?? null,
     missingEnv: data.status?.missingEnv ?? cfg.missingEnv,
   };
 }
@@ -229,13 +279,24 @@ export async function syncExistingPushSubscription(opts: {
         },
       }),
     });
-    if (!res.ok) return false;
-    const data = (await res.json()) as { subscription?: PushSubscriptionRecord };
+    if (!res.ok) {
+      console.warn(`[Push] Device sync failed with HTTP ${res.status}`);
+      return false;
+    }
+    const data = (await res.json()) as {
+      subscription?: PushSubscriptionRecord;
+      firestoreSaved?: boolean;
+      firestoreError?: string | null;
+    };
+    if (data.firestoreError) {
+      console.warn('[Push] Firestore sync warning:', data.firestoreError);
+    }
     if (data.subscription) {
       void savePushSubscriptionToFirestore(data.subscription);
     }
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[Push] Device sync error:', err instanceof Error ? err.message : err);
     return false;
   }
 }

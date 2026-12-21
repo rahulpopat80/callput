@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as webpush from 'web-push';
 import { PushSubscriptionRecord } from '../shared/types.ts';
+import {
+  cleanEnvSecret,
+  parseServiceAccountJson,
+  verifyVapidKeyPair,
+} from './pushUtils.ts';
 
 const DEFAULT_PUBLIC_VAPID_KEY =
   'BA8JuuW1HTJ38kNtC3ke1ne8wkbFEVnusYwyKMxYxehq2LcdWARrtm-QRjShIQ1qgelERt3z0VefF3QnIvJLf4o';
@@ -13,14 +18,37 @@ const DATA_DIR =
     ? path.join('/tmp', 'callput-data')
     : path.resolve(process.cwd(), 'data'));
 const SUBS_PATH = path.join(DATA_DIR, 'push_subscriptions.json');
-const FIRESTORE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || 'rahulcallput';
-const FIRESTORE_DATABASE_ID = process.env.FIREBASE_DATABASE_ID || 'call-put';
+const DEFAULT_FIRESTORE_PROJECT_ID = 'rahulcallput';
+const DEFAULT_FIRESTORE_DATABASE_ID = 'call-put';
 
 let subscriptions: Record<string, PushSubscriptionRecord> = {};
 let loaded = false;
-let vapidConfigured = false;
-let cachedAccessToken: { token: string; expMs: number } | null = null;
+let vapidConfiguredForPair: string | null = null;
+let cachedAccessToken: { token: string; projectId: string; expMs: number } | null = null;
+let lastFirestoreError: string | null = null;
+let lastFirestoreOk = false;
+let remoteCache: { records: PushSubscriptionRecord[]; fetchedAtMs: number } | null = null;
+const REMOTE_CACHE_TTL_MS = 12_000;
 const pendingPushPromises = new Set<Promise<unknown>>();
+
+export interface PushDiagnostics {
+  configured: boolean;
+  publicKey: string;
+  subscriptionCount: number;
+  firestoreSyncEnabled: boolean;
+  firestoreConnected: boolean;
+  firestoreError: string | null;
+  vapidKeypairValid: boolean;
+  vapidError: string | null;
+  missingEnv: string[];
+}
+
+export interface PushDeliveryResult extends PushDiagnostics {
+  sent: number;
+  failed: number;
+  removed: number;
+  errorDetails: string[];
+}
 
 function ensureDataDir(): void {
   try {
@@ -63,49 +91,51 @@ function saveSubscriptionsLocal(): void {
 
 export function getPublicVapidKey(): string {
   return (
-    process.env.VAPID_PUBLIC_KEY ||
-    process.env.VITE_VAPID_PUBLIC_KEY ||
+    cleanEnvSecret(process.env.VAPID_PUBLIC_KEY) ||
+    cleanEnvSecret(process.env.VITE_VAPID_PUBLIC_KEY) ||
     DEFAULT_PUBLIC_VAPID_KEY
-  ).trim();
+  );
 }
 
 function getPrivateVapidKey(): string {
-  return (process.env.VAPID_PRIVATE_KEY || '').trim();
+  return cleanEnvSecret(process.env.VAPID_PRIVATE_KEY);
 }
 
 function getVapidSubject(): string {
-  const s = (process.env.VAPID_SUBJECT || 'mailto:rahuljcombank@gmail.com').trim();
+  const s = cleanEnvSecret(process.env.VAPID_SUBJECT) || 'mailto:rahuljcombank@gmail.com';
   return s.startsWith('mailto:') || s.startsWith('https://') ? s : `mailto:${s}`;
 }
 
 export function isPushConfigured(): boolean {
-  return Boolean(getPublicVapidKey() && getPrivateVapidKey());
+  return verifyVapidKeyPair(getPublicVapidKey(), getPrivateVapidKey()).valid;
 }
 
 export function getMissingPushEnv(): string[] {
   const missing: string[] = [];
   if (!getPrivateVapidKey()) missing.push('VAPID_PRIVATE_KEY');
-  if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()) {
     missing.push('FIREBASE_SERVICE_ACCOUNT_JSON');
   }
   return missing;
 }
 
-function ensureVapidReady(): boolean {
-  if (vapidConfigured) return true;
+function ensureVapidReady(): { ok: boolean; error: string | null } {
   const pub = getPublicVapidKey();
   const priv = getPrivateVapidKey();
-  if (!pub || !priv) return false;
+  const check = verifyVapidKeyPair(pub, priv);
+  if (!check.valid) {
+    return { ok: false, error: check.error || 'Invalid VAPID key pair' };
+  }
+  const pairId = `${pub.slice(0, 12)}:${priv.slice(0, 8)}`;
+  if (vapidConfiguredForPair === pairId) return { ok: true, error: null };
   try {
     webpush.setVapidDetails(getVapidSubject(), pub, priv);
-    vapidConfigured = true;
-    return true;
+    vapidConfiguredForPair = pairId;
+    return { ok: true, error: null };
   } catch (err) {
-    console.warn(
-      '[Push] Invalid VAPID configuration:',
-      err instanceof Error ? err.message : err
-    );
-    return false;
+    const msg = err instanceof Error ? err.message : 'Invalid VAPID configuration';
+    console.warn('[Push] Invalid VAPID configuration:', msg);
+    return { ok: false, error: msg };
   }
 }
 
@@ -113,23 +143,44 @@ export function subscriptionIdFromEndpoint(endpoint: string): string {
   return crypto.createHash('sha256').update(endpoint).digest('hex').slice(0, 32);
 }
 
+function getFirestoreDatabaseId(): string {
+  return cleanEnvSecret(process.env.FIREBASE_DATABASE_ID) || DEFAULT_FIRESTORE_DATABASE_ID;
+}
+
 /**
  * Server-side Firestore REST auth using FIREBASE_SERVICE_ACCOUNT_JSON
  * provided strictly via environment variables (never hardcoded in source).
  */
-async function getGoogleServiceAccountAccessToken(): Promise<string | null> {
+async function getGoogleServiceAccountAuth(): Promise<{
+  token: string;
+  projectId: string;
+} | null> {
   const rawJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (!rawJson) return null;
-  if (cachedAccessToken && Date.now() < cachedAccessToken.expMs - 60_000) {
-    return cachedAccessToken.token;
+  if (!rawJson?.trim()) {
+    lastFirestoreError = 'FIREBASE_SERVICE_ACCOUNT_JSON is not set';
+    lastFirestoreOk = false;
+    return null;
   }
+
+  if (cachedAccessToken && Date.now() < cachedAccessToken.expMs - 60_000) {
+    return { token: cachedAccessToken.token, projectId: cachedAccessToken.projectId };
+  }
+
+  const parsed = parseServiceAccountJson(rawJson);
+  if (!parsed.ok || !parsed.sa) {
+    lastFirestoreError = parsed.error || 'Invalid FIREBASE_SERVICE_ACCOUNT_JSON';
+    lastFirestoreOk = false;
+    console.warn('[Push/Firestore]', lastFirestoreError);
+    return null;
+  }
+
+  const { sa } = parsed;
+  const projectId =
+    cleanEnvSecret(process.env.FIREBASE_PROJECT_ID) ||
+    sa.project_id ||
+    DEFAULT_FIRESTORE_PROJECT_ID;
+
   try {
-    const sa = JSON.parse(rawJson) as {
-      client_email?: string;
-      private_key?: string;
-      token_uri?: string;
-    };
-    if (!sa.client_email || !sa.private_key) return null;
     const nowSec = Math.floor(Date.now() / 1000);
     const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString(
       'base64url'
@@ -138,7 +189,7 @@ async function getGoogleServiceAccountAccessToken(): Promise<string | null> {
       JSON.stringify({
         iss: sa.client_email,
         scope: 'https://www.googleapis.com/auth/datastore',
-        aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+        aud: sa.token_uri,
         exp: nowSec + 3600,
         iat: nowSec,
       })
@@ -147,53 +198,82 @@ async function getGoogleServiceAccountAccessToken(): Promise<string | null> {
     const signer = crypto.createSign('RSA-SHA256');
     signer.update(unsigned);
     signer.end();
-    const signature = signer
-      .sign(sa.private_key.replace(/\\n/g, '\n'))
-      .toString('base64url');
-    const res = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+    const signature = signer.sign(sa.private_key).toString('base64url');
+
+    const res = await fetch(sa.token_uri, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
         assertion: `${unsigned}.${signature}`,
       }),
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return null;
+
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      lastFirestoreError = `Google OAuth token failed (HTTP ${res.status}): ${txt.slice(0, 140)}`;
+      lastFirestoreOk = false;
+      console.warn('[Push/Firestore]', lastFirestoreError);
+      return null;
+    }
+
     const json = (await res.json()) as { access_token?: string; expires_in?: number };
-    if (!json.access_token) return null;
+    if (!json.access_token) {
+      lastFirestoreError = 'Google OAuth response did not include access_token';
+      lastFirestoreOk = false;
+      return null;
+    }
+
     cachedAccessToken = {
       token: json.access_token,
+      projectId,
       expMs: Date.now() + (json.expires_in ?? 3600) * 1000,
     };
-    return json.access_token;
-  } catch {
+    return { token: json.access_token, projectId };
+  } catch (err) {
+    lastFirestoreError = `Service account signing/auth error: ${
+      err instanceof Error ? err.message : 'unknown'
+    }`;
+    lastFirestoreOk = false;
+    console.warn('[Push/Firestore]', lastFirestoreError);
     return null;
   }
 }
 
-function firestoreDocUrl(id: string): string {
+function firestoreDocUrl(projectId: string, id: string): string {
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    FIRESTORE_PROJECT_ID
+    projectId
   )}/databases/${encodeURIComponent(
-    FIRESTORE_DATABASE_ID
+    getFirestoreDatabaseId()
   )}/documents/push_subscriptions/${encodeURIComponent(id)}`;
 }
 
-async function fetchSubscriptionsFromFirestore(): Promise<PushSubscriptionRecord[]> {
-  const token = await getGoogleServiceAccountAccessToken();
-  if (!token) return [];
+async function fetchSubscriptionsFromFirestore(
+  bypassCache = false
+): Promise<PushSubscriptionRecord[]> {
+  if (!bypassCache && remoteCache && Date.now() - remoteCache.fetchedAtMs < REMOTE_CACHE_TTL_MS) {
+    return remoteCache.records;
+  }
+  const auth = await getGoogleServiceAccountAuth();
+  if (!auth) return [];
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      FIRESTORE_PROJECT_ID
+      auth.projectId
     )}/databases/${encodeURIComponent(
-      FIRESTORE_DATABASE_ID
+      getFirestoreDatabaseId()
     )}/documents/push_subscriptions?pageSize=200`;
     const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(5000),
+      headers: { Authorization: `Bearer ${auth.token}` },
+      signal: AbortSignal.timeout(5500),
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      lastFirestoreError = `Firestore list failed (HTTP ${res.status}): ${txt.slice(0, 140)}`;
+      lastFirestoreOk = false;
+      console.warn('[Push/Firestore]', lastFirestoreError);
+      return [];
+    }
     const json = (await res.json()) as {
       documents?: Array<{
         name?: string;
@@ -212,13 +292,13 @@ async function fetchSubscriptionsFromFirestore(): Promise<PushSubscriptionRecord
       const f = doc.fields;
       if (!f?.endpoint?.stringValue) continue;
       const p256dh = f.keys?.mapValue?.fields?.p256dh?.stringValue;
-      const auth = f.keys?.mapValue?.fields?.auth?.stringValue;
-      if (!p256dh || !auth) continue;
+      const authKey = f.keys?.mapValue?.fields?.auth?.stringValue;
+      if (!p256dh || !authKey) continue;
       out.push({
         id: f.id?.stringValue || subscriptionIdFromEndpoint(f.endpoint.stringValue),
         endpoint: f.endpoint.stringValue,
         expirationTime: null,
-        keys: { p256dh, auth },
+        keys: { p256dh, auth: authKey },
         userEmail: f.userEmail?.stringValue,
         loginId: f.loginId?.stringValue,
         userAgent: f.userAgent?.stringValue,
@@ -226,15 +306,21 @@ async function fetchSubscriptionsFromFirestore(): Promise<PushSubscriptionRecord
         updatedAt: Number(f.updatedAt?.integerValue ?? Date.now()),
       });
     }
+    lastFirestoreOk = true;
+    lastFirestoreError = null;
+    remoteCache = { records: out, fetchedAtMs: Date.now() };
     return out;
-  } catch {
+  } catch (err) {
+    lastFirestoreError = `Firestore list error: ${err instanceof Error ? err.message : 'network'}`;
+    lastFirestoreOk = false;
+    console.warn('[Push/Firestore]', lastFirestoreError);
     return [];
   }
 }
 
 async function writeSubscriptionToFirestore(rec: PushSubscriptionRecord): Promise<boolean> {
-  const token = await getGoogleServiceAccountAccessToken();
-  if (!token) return false;
+  const auth = await getGoogleServiceAccountAuth();
+  if (!auth) return false;
   try {
     const fields: Record<string, unknown> = {
       id: { stringValue: rec.id },
@@ -254,30 +340,44 @@ async function writeSubscriptionToFirestore(rec: PushSubscriptionRecord): Promis
     if (rec.loginId) fields.loginId = { stringValue: rec.loginId };
     if (rec.userAgent) fields.userAgent = { stringValue: rec.userAgent.slice(0, 240) };
 
-    const res = await fetch(firestoreDocUrl(rec.id), {
+    const res = await fetch(firestoreDocUrl(auth.projectId, rec.id), {
       method: 'PATCH',
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${auth.token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ fields }),
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(5500),
     });
-    return res.ok;
-  } catch {
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      lastFirestoreError = `Firestore write failed (HTTP ${res.status}): ${txt.slice(0, 140)}`;
+      lastFirestoreOk = false;
+      console.warn('[Push/Firestore]', lastFirestoreError);
+      return false;
+    }
+    lastFirestoreOk = true;
+    lastFirestoreError = null;
+    remoteCache = null;
+    return true;
+  } catch (err) {
+    lastFirestoreError = `Firestore write error: ${err instanceof Error ? err.message : 'network'}`;
+    lastFirestoreOk = false;
+    console.warn('[Push/Firestore]', lastFirestoreError);
     return false;
   }
 }
 
 async function deleteSubscriptionFromFirestore(id: string): Promise<void> {
-  const token = await getGoogleServiceAccountAccessToken();
-  if (!token) return;
+  const auth = await getGoogleServiceAccountAuth();
+  if (!auth) return;
   try {
-    await fetch(firestoreDocUrl(id), {
+    await fetch(firestoreDocUrl(auth.projectId, id), {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${auth.token}` },
       signal: AbortSignal.timeout(4500),
     });
+    remoteCache = null;
   } catch {
     // ignore cleanup failures
   }
@@ -321,12 +421,12 @@ export async function savePushSubscriptionAsync(input: {
   userEmail?: string;
   loginId?: string;
   userAgent?: string;
-}): Promise<{ record: PushSubscriptionRecord; firestoreSaved: boolean }> {
+}): Promise<{ record: PushSubscriptionRecord; firestoreSaved: boolean; firestoreError: string | null }> {
   const record = savePushSubscription(input);
-  const firestoreSaved = process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+  const firestoreSaved = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()
     ? await writeSubscriptionToFirestore(record)
     : false;
-  return { record, firestoreSaved };
+  return { record, firestoreSaved, firestoreError: firestoreSaved ? null : lastFirestoreError };
 }
 
 export function removePushSubscription(endpoint: string): boolean {
@@ -340,7 +440,7 @@ export function removePushSubscription(endpoint: string): boolean {
 
 export async function removePushSubscriptionAsync(endpoint: string): Promise<boolean> {
   const localRemoved = removePushSubscription(endpoint);
-  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()) {
     await deleteSubscriptionFromFirestore(subscriptionIdFromEndpoint(endpoint));
   }
   return localRemoved;
@@ -359,8 +459,8 @@ export async function replacePushSubscriptionEndpointAsync(
   const oldId = subscriptionIdFromEndpoint(oldEndpoint);
   let oldRec: PushSubscriptionRecord | undefined = subscriptions[oldId];
 
-  if (!oldRec && process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-    const remote = await fetchSubscriptionsFromFirestore();
+  if (!oldRec && process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()) {
+    const remote = await fetchSubscriptionsFromFirestore(true);
     oldRec = remote.find((r) => r.endpoint === oldEndpoint || r.id === oldId);
   }
   // Security: only accept automatic service-worker rotation for already-registered endpoints
@@ -378,46 +478,45 @@ export async function replacePushSubscriptionEndpointAsync(
   return true;
 }
 
-export function getPushStatus(): {
-  configured: boolean;
-  publicKey: string;
-  subscriptionCount: number;
-  firestoreSyncEnabled: boolean;
-  missingEnv: string[];
-} {
+export function getPushStatus(): PushDiagnostics {
   loadSubscriptionsLocal();
+  const vapid = verifyVapidKeyPair(getPublicVapidKey(), getPrivateVapidKey());
   return {
-    configured: isPushConfigured(),
+    configured: vapid.valid,
     publicKey: getPublicVapidKey(),
     subscriptionCount: Object.keys(subscriptions).length,
-    firestoreSyncEnabled: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+    firestoreSyncEnabled: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()),
+    firestoreConnected: lastFirestoreOk,
+    firestoreError: lastFirestoreError,
+    vapidKeypairValid: vapid.valid,
+    vapidError: vapid.valid ? null : vapid.error || null,
     missingEnv: getMissingPushEnv(),
   };
 }
 
-export async function getPushStatusAsync(): Promise<{
-  configured: boolean;
-  publicKey: string;
-  subscriptionCount: number;
-  firestoreSyncEnabled: boolean;
-  missingEnv: string[];
-}> {
+export async function getPushStatusAsync(bypassCache = false): Promise<PushDiagnostics> {
   loadSubscriptionsLocal();
+  const vapid = verifyVapidKeyPair(getPublicVapidKey(), getPrivateVapidKey());
   const map = new Map<string, PushSubscriptionRecord>();
   for (const r of Object.values(subscriptions)) {
     map.set(r.endpoint, r);
   }
-  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-    const remote = await fetchSubscriptionsFromFirestore();
+  const firestoreSyncEnabled = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim());
+  if (firestoreSyncEnabled) {
+    const remote = await fetchSubscriptionsFromFirestore(bypassCache);
     for (const r of remote) {
       map.set(r.endpoint, r);
     }
   }
   return {
-    configured: isPushConfigured(),
+    configured: vapid.valid,
     publicKey: getPublicVapidKey(),
     subscriptionCount: map.size,
-    firestoreSyncEnabled: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+    firestoreSyncEnabled,
+    firestoreConnected: firestoreSyncEnabled ? lastFirestoreOk : false,
+    firestoreError: firestoreSyncEnabled ? lastFirestoreError : null,
+    vapidKeypairValid: vapid.valid,
+    vapidError: vapid.valid ? null : vapid.error || null,
     missingEnv: getMissingPushEnv(),
   };
 }
@@ -425,7 +524,7 @@ export async function getPushStatusAsync(): Promise<{
 async function deliverSingleNotification(
   sub: PushSubscriptionRecord,
   jsonBody: string
-): Promise<'SENT' | 'REMOVED' | 'FAILED'> {
+): Promise<{ status: 'SENT' | 'REMOVED' | 'FAILED'; error?: string }> {
   const sendOnce = () =>
     webpush.sendNotification(
       {
@@ -441,55 +540,62 @@ async function deliverSingleNotification(
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await sendOnce();
-      return 'SENT';
+      return { status: 'SENT' };
     } catch (err: unknown) {
       const statusCode =
         err && typeof err === 'object' && 'statusCode' in err
           ? Number((err as { statusCode?: unknown }).statusCode)
           : 0;
+      const bodyStr =
+        err && typeof err === 'object' && 'body' in err && typeof (err as { body?: unknown }).body === 'string'
+          ? (err as { body: string }).body.slice(0, 140)
+          : err instanceof Error
+            ? err.message.slice(0, 140)
+            : '';
       if (statusCode === 404 || statusCode === 410) {
-        return 'REMOVED';
+        return { status: 'REMOVED', error: `HTTP ${statusCode} (expired subscription)` };
       }
       if (attempt === 0 && (statusCode === 429 || statusCode >= 500 || statusCode === 0)) {
         await new Promise((r) => setTimeout(r, 350));
         continue;
       }
-      console.warn(
-        `[Push] Delivery failed (HTTP ${statusCode || 'ERR'}) for ${sub.id.slice(0, 8)}`
-      );
-      return 'FAILED';
+      const detail = `Device ${sub.id.slice(0, 6)}: HTTP ${statusCode || 'ERR'} ${bodyStr}`.trim();
+      console.warn(`[Push] Delivery failed — ${detail}`);
+      return { status: 'FAILED', error: detail };
     }
   }
-  return 'FAILED';
+  return { status: 'FAILED', error: `Device ${sub.id.slice(0, 6)}: retry exhausted` };
 }
 
-export async function sendPushToAll(payload: {
-  title: string;
-  body: string;
-  tag?: string;
-  url?: string;
-  data?: Record<string, unknown>;
-}): Promise<{
-  sent: number;
-  failed: number;
-  removed: number;
-  subscriptionCount: number;
-  configured: boolean;
-  firestoreSyncEnabled: boolean;
-  missingEnv: string[];
-}> {
+export async function sendPushToAll(
+  payload: {
+    title: string;
+    body: string;
+    tag?: string;
+    url?: string;
+    data?: Record<string, unknown>;
+  },
+  opts?: { bypassCache?: boolean }
+): Promise<PushDeliveryResult> {
   loadSubscriptionsLocal();
-  const firestoreSyncEnabled = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  const firestoreSyncEnabled = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim());
   const missingEnv = getMissingPushEnv();
+  const vapidCheck = ensureVapidReady();
 
-  if (!ensureVapidReady()) {
+  if (!vapidCheck.ok) {
     return {
       sent: 0,
       failed: 0,
       removed: 0,
+      errorDetails: vapidCheck.error ? [vapidCheck.error] : [],
       subscriptionCount: Object.keys(subscriptions).length,
       configured: false,
+      publicKey: getPublicVapidKey(),
       firestoreSyncEnabled,
+      firestoreConnected: lastFirestoreOk,
+      firestoreError: lastFirestoreError,
+      vapidKeypairValid: false,
+      vapidError: vapidCheck.error,
       missingEnv,
     };
   }
@@ -499,7 +605,7 @@ export async function sendPushToAll(payload: {
     targetsMap.set(rec.endpoint, rec);
   }
   if (firestoreSyncEnabled) {
-    const remote = await fetchSubscriptionsFromFirestore();
+    const remote = await fetchSubscriptionsFromFirestore(Boolean(opts?.bypassCache));
     for (const rec of remote) {
       targetsMap.set(rec.endpoint, rec);
       subscriptions[rec.id] = rec;
@@ -512,9 +618,15 @@ export async function sendPushToAll(payload: {
       sent: 0,
       failed: 0,
       removed: 0,
+      errorDetails: lastFirestoreError ? [lastFirestoreError] : [],
       subscriptionCount: 0,
       configured: true,
+      publicKey: getPublicVapidKey(),
       firestoreSyncEnabled,
+      firestoreConnected: firestoreSyncEnabled ? lastFirestoreOk : false,
+      firestoreError: lastFirestoreError,
+      vapidKeypairValid: true,
+      vapidError: null,
       missingEnv,
     };
   }
@@ -534,18 +646,21 @@ export async function sendPushToAll(payload: {
   let failed = 0;
   let removed = 0;
   const removedIds: string[] = [];
+  const errorDetails: string[] = [];
 
   await Promise.allSettled(
     targets.map(async (sub) => {
       const outcome = await deliverSingleNotification(sub, jsonBody);
-      if (outcome === 'SENT') {
+      if (outcome.status === 'SENT') {
         sent += 1;
-      } else if (outcome === 'REMOVED') {
+      } else if (outcome.status === 'REMOVED') {
         delete subscriptions[sub.id];
         removedIds.push(sub.id);
         removed += 1;
+        if (outcome.error) errorDetails.push(outcome.error);
       } else {
         failed += 1;
+        if (outcome.error) errorDetails.push(outcome.error);
       }
     })
   );
@@ -561,9 +676,15 @@ export async function sendPushToAll(payload: {
     sent,
     failed,
     removed,
+    errorDetails: errorDetails.slice(0, 5),
     subscriptionCount: targets.length - removed,
     configured: true,
+    publicKey: getPublicVapidKey(),
     firestoreSyncEnabled,
+    firestoreConnected: firestoreSyncEnabled ? lastFirestoreOk : false,
+    firestoreError: lastFirestoreError,
+    vapidKeypairValid: true,
+    vapidError: null,
     missingEnv,
   };
 }
@@ -589,7 +710,7 @@ export function queuePushToAll(payload: {
   pendingPushPromises.add(p);
 }
 
-export async function flushPendingPushes(timeoutMs = 8000): Promise<void> {
+export async function flushPendingPushes(timeoutMs = 9000): Promise<void> {
   if (pendingPushPromises.size === 0) return;
   const pending = Array.from(pendingPushPromises);
   await Promise.race([

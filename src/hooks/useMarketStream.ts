@@ -239,7 +239,8 @@ export function useMarketStream(authToken: string | null) {
 
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollingActive = false;
     let pollingInFlight = false;
     let unmounted = false;
 
@@ -289,8 +290,22 @@ export function useMarketStream(authToken: string | null) {
       }
     };
 
+    const scheduleNextPoll = () => {
+      if (!pollingActive || unmounted) return;
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+      const delayMs =
+        typeof document !== 'undefined' && document.hidden ? 3000 : 250;
+      pollTimer = setTimeout(() => {
+        void runHttpPollTick();
+      }, delayMs);
+    };
+
     const runHttpPollTick = async () => {
-      if (unmounted || pollingInFlight || (typeof document !== 'undefined' && document.hidden)) {
+      if (unmounted || pollingInFlight) {
+        if (pollingActive) scheduleNextPoll();
         return;
       }
       pollingInFlight = true;
@@ -309,23 +324,37 @@ export function useMarketStream(authToken: string | null) {
         if (!unmounted) setConnected(false);
       } finally {
         pollingInFlight = false;
+        if (pollingActive && !unmounted) scheduleNextPoll();
       }
     };
 
     const startPolling = () => {
-      if (pollTimer || unmounted) return;
+      if (pollingActive || unmounted) return;
+      pollingActive = true;
       void runHttpPollTick();
-      pollTimer = setInterval(() => {
-        void runHttpPollTick();
-      }, 250);
     };
 
     const stopPolling = () => {
+      pollingActive = false;
       if (pollTimer) {
-        clearInterval(pollTimer);
+        clearTimeout(pollTimer);
         pollTimer = null;
       }
     };
+
+    const handleVisibilityChange = () => {
+      if (unmounted) return;
+      if (typeof document !== 'undefined' && !document.hidden && pollingActive) {
+        if (pollTimer) {
+          clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+        void runHttpPollTick();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     const connectWebSocket = () => {
       if (unmounted) return;
@@ -446,6 +475,9 @@ export function useMarketStream(authToken: string | null) {
     return () => {
       unmounted = true;
       stopPolling();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) ws.close();
     };
