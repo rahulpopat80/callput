@@ -3328,6 +3328,7 @@ var subscriptions = {};
 var loaded = false;
 var vapidConfigured = false;
 var cachedAccessToken = null;
+var pendingPushPromises = /* @__PURE__ */ new Set();
 function ensureDataDir3() {
   try {
     if (!fs3.existsSync(DATA_DIR3)) {
@@ -3372,6 +3373,14 @@ function getVapidSubject() {
 function isPushConfigured() {
   return Boolean(getPublicVapidKey() && getPrivateVapidKey());
 }
+function getMissingPushEnv() {
+  const missing = [];
+  if (!getPrivateVapidKey()) missing.push("VAPID_PRIVATE_KEY");
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    missing.push("FIREBASE_SERVICE_ACCOUNT_JSON");
+  }
+  return missing;
+}
 function ensureVapidReady() {
   if (vapidConfigured) return true;
   const pub = getPublicVapidKey();
@@ -3382,7 +3391,10 @@ function ensureVapidReady() {
     vapidConfigured = true;
     return true;
   } catch (err) {
-    console.warn("[Push] Invalid VAPID configuration:", err instanceof Error ? err.message : err);
+    console.warn(
+      "[Push] Invalid VAPID configuration:",
+      err instanceof Error ? err.message : err
+    );
     return false;
   }
 }
@@ -3399,7 +3411,9 @@ async function getGoogleServiceAccountAccessToken() {
     const sa = JSON.parse(rawJson);
     if (!sa.client_email || !sa.private_key) return null;
     const nowSec = Math.floor(Date.now() / 1e3);
-    const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString(
+      "base64url"
+    );
     const claim = Buffer.from(
       JSON.stringify({
         iss: sa.client_email,
@@ -3435,6 +3449,13 @@ async function getGoogleServiceAccountAccessToken() {
     return null;
   }
 }
+function firestoreDocUrl(id) {
+  return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    FIRESTORE_PROJECT_ID
+  )}/databases/${encodeURIComponent(
+    FIRESTORE_DATABASE_ID
+  )}/documents/push_subscriptions/${encodeURIComponent(id)}`;
+}
 async function fetchSubscriptionsFromFirestore() {
   const token = await getGoogleServiceAccountAccessToken();
   if (!token) return [];
@@ -3446,7 +3467,7 @@ async function fetchSubscriptionsFromFirestore() {
     )}/documents/push_subscriptions?pageSize=200`;
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(4500)
+      signal: AbortSignal.timeout(5e3)
     });
     if (!res.ok) return [];
     const json = await res.json();
@@ -3474,6 +3495,53 @@ async function fetchSubscriptionsFromFirestore() {
     return [];
   }
 }
+async function writeSubscriptionToFirestore(rec) {
+  const token = await getGoogleServiceAccountAccessToken();
+  if (!token) return false;
+  try {
+    const fields = {
+      id: { stringValue: rec.id },
+      endpoint: { stringValue: rec.endpoint },
+      keys: {
+        mapValue: {
+          fields: {
+            p256dh: { stringValue: rec.keys.p256dh },
+            auth: { stringValue: rec.keys.auth }
+          }
+        }
+      },
+      createdAt: { integerValue: String(Math.round(rec.createdAt)) },
+      updatedAt: { integerValue: String(Math.round(rec.updatedAt)) }
+    };
+    if (rec.userEmail) fields.userEmail = { stringValue: rec.userEmail };
+    if (rec.loginId) fields.loginId = { stringValue: rec.loginId };
+    if (rec.userAgent) fields.userAgent = { stringValue: rec.userAgent.slice(0, 240) };
+    const res = await fetch(firestoreDocUrl(rec.id), {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(5e3)
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+async function deleteSubscriptionFromFirestore(id) {
+  const token = await getGoogleServiceAccountAccessToken();
+  if (!token) return;
+  try {
+    await fetch(firestoreDocUrl(id), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(4500)
+    });
+  } catch {
+  }
+}
 function savePushSubscription(input) {
   loadSubscriptionsLocal();
   const id = subscriptionIdFromEndpoint(input.endpoint);
@@ -3497,6 +3565,11 @@ function savePushSubscription(input) {
   saveSubscriptionsLocal();
   return record;
 }
+async function savePushSubscriptionAsync(input) {
+  const record = savePushSubscription(input);
+  const firestoreSaved = process.env.FIREBASE_SERVICE_ACCOUNT_JSON ? await writeSubscriptionToFirestore(record) : false;
+  return { record, firestoreSaved };
+}
 function removePushSubscription(endpoint) {
   loadSubscriptionsLocal();
   const id = subscriptionIdFromEndpoint(endpoint);
@@ -3505,39 +3578,128 @@ function removePushSubscription(endpoint) {
   saveSubscriptionsLocal();
   return true;
 }
-function getPushStatus() {
+async function removePushSubscriptionAsync(endpoint) {
+  const localRemoved = removePushSubscription(endpoint);
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    await deleteSubscriptionFromFirestore(subscriptionIdFromEndpoint(endpoint));
+  }
+  return localRemoved;
+}
+async function replacePushSubscriptionEndpointAsync(oldEndpoint, newSub) {
   loadSubscriptionsLocal();
+  const oldId = subscriptionIdFromEndpoint(oldEndpoint);
+  let oldRec = subscriptions[oldId];
+  if (!oldRec && process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    const remote = await fetchSubscriptionsFromFirestore();
+    oldRec = remote.find((r) => r.endpoint === oldEndpoint || r.id === oldId);
+  }
+  if (!oldRec) return false;
+  await savePushSubscriptionAsync({
+    endpoint: newSub.endpoint,
+    expirationTime: newSub.expirationTime ?? null,
+    keys: newSub.keys,
+    userEmail: oldRec.userEmail,
+    loginId: oldRec.loginId,
+    userAgent: newSub.userAgent || oldRec.userAgent
+  });
+  await removePushSubscriptionAsync(oldEndpoint);
+  return true;
+}
+async function getPushStatusAsync() {
+  loadSubscriptionsLocal();
+  const map = /* @__PURE__ */ new Map();
+  for (const r of Object.values(subscriptions)) {
+    map.set(r.endpoint, r);
+  }
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    const remote = await fetchSubscriptionsFromFirestore();
+    for (const r of remote) {
+      map.set(r.endpoint, r);
+    }
+  }
   return {
     configured: isPushConfigured(),
     publicKey: getPublicVapidKey(),
-    subscriptionCount: Object.keys(subscriptions).length,
-    firestoreSyncEnabled: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
+    subscriptionCount: map.size,
+    firestoreSyncEnabled: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON),
+    missingEnv: getMissingPushEnv()
   };
+}
+async function deliverSingleNotification(sub, jsonBody) {
+  const sendOnce = () => webpush.sendNotification(
+    {
+      endpoint: sub.endpoint,
+      expirationTime: sub.expirationTime,
+      keys: sub.keys
+    },
+    jsonBody,
+    // 24h TTL + high urgency so sleeping/closed/offline devices receive alerts immediately when awake
+    { TTL: 86400, urgency: "high" }
+  );
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await sendOnce();
+      return "SENT";
+    } catch (err) {
+      const statusCode = err && typeof err === "object" && "statusCode" in err ? Number(err.statusCode) : 0;
+      if (statusCode === 404 || statusCode === 410) {
+        return "REMOVED";
+      }
+      if (attempt === 0 && (statusCode === 429 || statusCode >= 500 || statusCode === 0)) {
+        await new Promise((r) => setTimeout(r, 350));
+        continue;
+      }
+      console.warn(
+        `[Push] Delivery failed (HTTP ${statusCode || "ERR"}) for ${sub.id.slice(0, 8)}`
+      );
+      return "FAILED";
+    }
+  }
+  return "FAILED";
 }
 async function sendPushToAll(payload) {
   loadSubscriptionsLocal();
+  const firestoreSyncEnabled = Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  const missingEnv = getMissingPushEnv();
   if (!ensureVapidReady()) {
-    return { sent: 0, failed: 0, removed: 0, configured: false };
+    return {
+      sent: 0,
+      failed: 0,
+      removed: 0,
+      subscriptionCount: Object.keys(subscriptions).length,
+      configured: false,
+      firestoreSyncEnabled,
+      missingEnv
+    };
   }
   const targetsMap = /* @__PURE__ */ new Map();
   for (const rec of Object.values(subscriptions)) {
     targetsMap.set(rec.endpoint, rec);
   }
-  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+  if (firestoreSyncEnabled) {
     const remote = await fetchSubscriptionsFromFirestore();
     for (const rec of remote) {
       targetsMap.set(rec.endpoint, rec);
+      subscriptions[rec.id] = rec;
     }
   }
   const targets = Array.from(targetsMap.values());
   if (targets.length === 0) {
-    return { sent: 0, failed: 0, removed: 0, configured: true };
+    return {
+      sent: 0,
+      failed: 0,
+      removed: 0,
+      subscriptionCount: 0,
+      configured: true,
+      firestoreSyncEnabled,
+      missingEnv
+    };
   }
   const jsonBody = JSON.stringify({
     title: payload.title,
     body: payload.body,
-    tag: payload.tag || "callput-signal",
-    url: payload.url || "/",
+    tag: payload.tag || `callput-${Date.now()}`,
+    url: payload.url || "/tips",
     icon: "/logo.jpg",
     badge: "/logo.jpg",
     timestamp: Date.now(),
@@ -3546,38 +3708,56 @@ async function sendPushToAll(payload) {
   let sent = 0;
   let failed = 0;
   let removed = 0;
+  const removedIds = [];
   await Promise.allSettled(
     targets.map(async (sub) => {
-      try {
-        await webpush.sendNotification(
-          {
-            endpoint: sub.endpoint,
-            expirationTime: sub.expirationTime,
-            keys: sub.keys
-          },
-          jsonBody,
-          { TTL: 3600, urgency: "high" }
-        );
+      const outcome = await deliverSingleNotification(sub, jsonBody);
+      if (outcome === "SENT") {
         sent += 1;
-      } catch (err) {
-        const statusCode = err && typeof err === "object" && "statusCode" in err ? Number(err.statusCode) : 0;
-        if (statusCode === 404 || statusCode === 410) {
-          delete subscriptions[sub.id];
-          removed += 1;
-        } else {
-          failed += 1;
-        }
+      } else if (outcome === "REMOVED") {
+        delete subscriptions[sub.id];
+        removedIds.push(sub.id);
+        removed += 1;
+      } else {
+        failed += 1;
       }
     })
   );
   if (removed > 0) {
     saveSubscriptionsLocal();
+    if (firestoreSyncEnabled) {
+      await Promise.allSettled(removedIds.map((id) => deleteSubscriptionFromFirestore(id)));
+    }
   }
-  return { sent, failed, removed, configured: true };
+  return {
+    sent,
+    failed,
+    removed,
+    subscriptionCount: targets.length - removed,
+    configured: true,
+    firestoreSyncEnabled,
+    missingEnv
+  };
+}
+function queuePushToAll(payload) {
+  const p = sendPushToAll(payload).catch((err) => {
+    console.warn("[Push] Queue error:", err instanceof Error ? err.message : err);
+  }).finally(() => {
+    pendingPushPromises.delete(p);
+  });
+  pendingPushPromises.add(p);
+}
+async function flushPendingPushes(timeoutMs = 8e3) {
+  if (pendingPushPromises.size === 0) return;
+  const pending = Array.from(pendingPushPromises);
+  await Promise.race([
+    Promise.allSettled(pending),
+    new Promise((resolve) => setTimeout(resolve, timeoutMs))
+  ]);
 }
 
 // server/signalEngine.ts
-import crypto4 from "node:crypto";
+import crypto3 from "node:crypto";
 
 // shared/tgtPoints.ts
 var MIN_IND2_TGT_POINTS = 30;
@@ -3704,7 +3884,6 @@ function meetsMinProfitPotential(sig, minPts = MIN_IND2_TGT_POINTS) {
 }
 
 // server/aiDigitalEngine.ts
-import crypto3 from "node:crypto";
 function precomputeAiDigital(bars, settings) {
   const cfg = settings.aiDigital;
   const closes = bars.map((b) => b.close);
@@ -3930,7 +4109,7 @@ function evaluateAiDigitalAtClosedBar(script, bars, pre, i, settings, market2, i
     }
   ];
   return {
-    id: `IND1-${script.id}-${bar.time}-${crypto3.randomUUID().slice(0, 6)}`,
+    id: `IND1-${script.id}-${side}-${bar.time}`,
     date: istNow.ddMmYyyy,
     time: istNow.time12,
     signalType: "Rahul's Ind 1",
@@ -4609,7 +4788,7 @@ var SignalEngine = class {
     );
     const expLabelText = expiryInfo.expiryKind === "NEXT MONTH" ? `${expiryInfo.expDate} (Next-Month Roll)` : expiryInfo.expDate;
     const sig = {
-      id: `SIG-${script.id}-${crypto4.randomUUID().slice(0, 8)}`,
+      id: `SIG-${script.id}-${side}-${curBar.time}`,
       date: ist.ddMmYyyy,
       time: ist.time12,
       signalType: "Rahul's Ind 2",
@@ -4839,7 +5018,7 @@ var SignalEngine = class {
     const title = kind === "NEW_SIGNAL" ? `[${sig.signalType}] NEW ${sig.callPut} \u2022 ${sig.scriptName} (${sig.strikeLabel})` : kind === "TARGET_HIT" ? `[${sig.signalType}] ${sig.result.toUpperCase()} \u2022 ${sig.scriptName} (${sig.strikeLabel})` : kind === "SL_HIT" ? `[${sig.signalType}] SL HIT \u2022 ${sig.scriptName} (${sig.strikeLabel})` : `[${sig.signalType}] UPDATE \u2022 ${sig.scriptName} (${sig.strikeLabel})`;
     const fullMessage = `[${sig.signalType}] ${sig.callPut} ${sig.scriptName} | ${expTag} | Strike: ${sig.strikeLabel} | Lot: ${sig.lotSize} | Entry: \u20B9${sig.entry} | Target-1: \u20B9${sig.target1} | Target-2: \u20B9${sig.target2} | SL: \u20B9${sig.sl} | Chance: ${sig.chancePct}% | Suggestion: ${sig.suggestion}`;
     const entry = {
-      id: `MSG-${crypto4.randomUUID().slice(0, 8)}`,
+      id: `MSG-${crypto3.randomUUID().slice(0, 8)}`,
       istDateKey: ist.dateKey,
       date: ist.ddMmYyyy,
       time: ist.time12,
@@ -5113,11 +5292,12 @@ var engine = new SignalEngine(
   (pkt) => {
     broadcastFn(pkt);
     if ((pkt.type === "NEW_SIGNAL" || pkt.type === "SIGNAL_CLOSED" || pkt.type === "SIGNAL_UPDATED") && pkt.alertTitle && pkt.alertMessage) {
-      void sendPushToAll({
+      const targetUrl = pkt.signal?.scriptId ? `/chart/${encodeURIComponent(pkt.signal.scriptId)}?signal=${encodeURIComponent(pkt.signal.id)}` : "/tips";
+      queuePushToAll({
         title: pkt.alertTitle,
         body: pkt.alertMessage,
         tag: pkt.signal ? `sig-${pkt.signal.id}-${pkt.type}` : `callput-${Date.now()}`,
-        url: "/",
+        url: targetUrl,
         data: {
           type: pkt.type,
           signalId: pkt.signal?.id,
@@ -5278,17 +5458,18 @@ app.get("/api/auth/me", (req, res) => {
     provider: session.provider
   });
 });
-app.get("/api/push/config", (_req, res) => {
-  const status = getPushStatus();
+app.get("/api/push/config", async (_req, res) => {
+  const status = await getPushStatusAsync();
   res.json({
     ok: true,
     publicKey: getPublicVapidKey(),
     configured: status.configured,
     subscriptionCount: status.subscriptionCount,
-    firestoreSyncEnabled: status.firestoreSyncEnabled
+    firestoreSyncEnabled: status.firestoreSyncEnabled,
+    missingEnv: status.missingEnv
   });
 });
-app.post("/api/push/subscribe", requireAuth, (req, res) => {
+app.post("/api/push/subscribe", requireAuth, async (req, res) => {
   const session = req.sessionInfo;
   const sub = req.body?.subscription ?? req.body;
   const endpoint = typeof sub?.endpoint === "string" ? sub.endpoint.trim() : "";
@@ -5298,7 +5479,7 @@ app.post("/api/push/subscribe", requireAuth, (req, res) => {
     res.status(400).json({ ok: false, error: "Invalid push subscription payload" });
     return;
   }
-  const saved = savePushSubscription({
+  const { record, firestoreSaved } = await savePushSubscriptionAsync({
     endpoint,
     expirationTime: typeof sub?.expirationTime === "number" ? sub.expirationTime : null,
     keys: { p256dh, auth: authKey },
@@ -5306,26 +5487,86 @@ app.post("/api/push/subscribe", requireAuth, (req, res) => {
     loginId: session?.loginId,
     userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : void 0
   });
-  res.json({ ok: true, subscription: saved, status: getPushStatus() });
+  const status = await getPushStatusAsync();
+  res.json({ ok: true, subscription: record, firestoreSaved, status });
 });
-app.post("/api/push/unsubscribe", requireAuth, (req, res) => {
+app.post("/api/push/resubscribe", async (req, res) => {
+  const oldEndpoint = typeof req.body?.oldEndpoint === "string" ? req.body.oldEndpoint.trim() : "";
+  const sub = req.body?.subscription;
+  const endpoint = typeof sub?.endpoint === "string" ? sub.endpoint.trim() : "";
+  const p256dh = typeof sub?.keys?.p256dh === "string" ? sub.keys.p256dh.trim() : "";
+  const authKey = typeof sub?.keys?.auth === "string" ? sub.keys.auth.trim() : "";
+  if (!oldEndpoint.startsWith("https://") || !endpoint.startsWith("https://") || !p256dh || !authKey) {
+    res.status(400).json({ ok: false, error: "Invalid resubscribe payload" });
+    return;
+  }
+  const ok = await replacePushSubscriptionEndpointAsync(oldEndpoint, {
+    endpoint,
+    expirationTime: typeof sub?.expirationTime === "number" ? sub.expirationTime : null,
+    keys: { p256dh, auth: authKey },
+    userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : void 0
+  });
+  if (!ok) {
+    res.status(404).json({ ok: false, error: "Prior subscription not found" });
+    return;
+  }
+  res.json({ ok: true });
+});
+app.post("/api/push/unsubscribe", requireAuth, async (req, res) => {
   const endpoint = typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : "";
   if (!endpoint) {
     res.status(400).json({ ok: false, error: "endpoint is required" });
     return;
   }
-  const removed = removePushSubscription(endpoint);
-  res.json({ ok: true, removed, status: getPushStatus() });
+  const removed = await removePushSubscriptionAsync(endpoint);
+  res.json({ ok: true, removed, status: await getPushStatusAsync() });
 });
 app.post("/api/push/test", requireAuth, async (_req, res) => {
   const result = await sendPushToAll({
     title: "Rahul's Call-Put \u2022 Push Alerts Active",
-    body: "Background trading notifications are working across your signed-in devices.",
-    tag: "callput-test",
-    url: "/"
+    body: "Closed-app trading notifications are active across all your signed-in devices.",
+    tag: `callput-test-${Date.now()}`,
+    url: "/tips"
   });
   res.json({ ok: true, ...result });
 });
+var handleCronScan = async (req, res, next) => {
+  const cronSecret = (process.env.CRON_SECRET || "").trim();
+  if (cronSecret) {
+    const authHeader = req.headers.authorization || "";
+    const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const querySecret = typeof req.query.secret === "string" ? req.query.secret.trim() : "";
+    const isVercelCron = req.headers["x-vercel-cron"] === "1";
+    if (!isVercelCron && bearer !== cronSecret && querySecret !== cronSecret) {
+      res.status(401).json({ ok: false, error: "Unauthorized cron request" });
+      return;
+    }
+  }
+  try {
+    await ensureMarketInitialized(!IS_SERVERLESS);
+    await market.refreshLiveOnDemand();
+    const pkt = runTickCycle(true);
+    const created = [];
+    for (const script of currentSettings.scripts) {
+      if (!script.enabled || script.isReferenceOnly || script.segment === "COMEX") continue;
+      const sig = engine.evaluateScriptForNewSignal(script.id, Date.now(), false);
+      if (sig) created.push(sig);
+    }
+    await flushPendingPushes();
+    const status = await getPushStatusAsync();
+    res.json({
+      ok: true,
+      scannedAt: Date.now(),
+      openSignals: pkt.signalUpdates.length,
+      createdCount: created.length,
+      pushStatus: status
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+app.get("/api/cron/scan", handleCronScan);
+app.post("/api/cron/scan", handleCronScan);
 app.post("/api/store/hydrate", requireAuth, ensureMarketMiddleware, (req, res) => {
   const body = req.body ?? {};
   let changed = false;
@@ -5432,6 +5673,7 @@ app.get("/api/tick", requireAuth, ensureMarketMiddleware, async (_req, res, next
       await market.refreshLiveOnDemand();
     }
     const pkt = runTickCycle(false);
+    await flushPendingPushes(4500);
     res.json(pkt);
   } catch (err) {
     next(err);
@@ -5581,7 +5823,7 @@ app.post("/api/signals/:id/pin", requireAuth, ensureMarketMiddleware, (req, res)
   broadcastFn({ type: "SNAPSHOT", snapshot });
   res.json(updated);
 });
-app.post("/api/signals/:id/close", requireAuth, ensureMarketMiddleware, (req, res) => {
+app.post("/api/signals/:id/close", requireAuth, ensureMarketMiddleware, async (req, res) => {
   const sigId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const outcome = req.body?.outcome === "TGT1" ? "TGT1" : "EXIT";
   const closed = engine.manualCloseSignal(sigId, outcome);
@@ -5589,17 +5831,19 @@ app.post("/api/signals/:id/close", requireAuth, ensureMarketMiddleware, (req, re
     res.status(404).json({ error: "Signal not found" });
     return;
   }
+  await flushPendingPushes(5e3);
   const snapshot = engine.getDashboardSnapshot();
   broadcastFn({ type: "SNAPSHOT", snapshot });
   res.json(closed);
 });
-app.post("/api/scan", requireAuth, ensureMarketMiddleware, (_req, res) => {
+app.post("/api/scan", requireAuth, ensureMarketMiddleware, async (_req, res) => {
   const created = [];
   for (const script of currentSettings.scripts) {
     if (!script.enabled || script.isReferenceOnly || script.segment === "COMEX") continue;
     const sig = engine.evaluateScriptForNewSignal(script.id, Date.now(), true);
     if (sig) created.push(sig);
   }
+  await flushPendingPushes(6e3);
   const snapshot = engine.getDashboardSnapshot();
   broadcastFn({ type: "SNAPSHOT", snapshot });
   res.json({ createdCount: created.length, created, snapshot });

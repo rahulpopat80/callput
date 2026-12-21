@@ -859,7 +859,7 @@ export class SignalEngine {
         : expiryInfo.expDate;
 
     const sig: TradeSignal = {
-      id: `SIG-${script.id}-${crypto.randomUUID().slice(0, 8)}`,
+      id: `SIG-${script.id}-${side}-${curBar.time}`,
       date: ist.ddMmYyyy,
       time: ist.time12,
       signalType: "Rahul's Ind 2",

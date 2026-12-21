@@ -390,7 +390,7 @@ export function evaluateAiDigitalAtClosedBar(
   ];
 
   return {
-    id: `IND1-${script.id}-${bar.time}-${crypto.randomUUID().slice(0, 6)}`,
+    id: `IND1-${script.id}-${side}-${bar.time}`,
     date: istNow.ddMmYyyy,
     time: istNow.time12,
     signalType: "Rahul's Ind 1",

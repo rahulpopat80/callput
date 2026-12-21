@@ -31,10 +31,13 @@ import { getIstParts, analyzeScriptIndicators } from './indicators.ts';
 import { getTradingSessionStatus } from './marketHours.ts';
 import { MarketDataManager } from './marketData.ts';
 import {
+  flushPendingPushes,
   getPublicVapidKey,
-  getPushStatus,
-  removePushSubscription,
-  savePushSubscription,
+  getPushStatusAsync,
+  queuePushToAll,
+  removePushSubscriptionAsync,
+  replacePushSubscriptionEndpointAsync,
+  savePushSubscriptionAsync,
   sendPushToAll,
 } from './pushService.ts';
 import { SignalEngine } from './signalEngine.ts';
@@ -72,11 +75,14 @@ export const engine = new SignalEngine(
       pkt.alertTitle &&
       pkt.alertMessage
     ) {
-      void sendPushToAll({
+      const targetUrl = pkt.signal?.scriptId
+        ? `/chart/${encodeURIComponent(pkt.signal.scriptId)}?signal=${encodeURIComponent(pkt.signal.id)}`
+        : '/tips';
+      queuePushToAll({
         title: pkt.alertTitle,
         body: pkt.alertMessage,
         tag: pkt.signal ? `sig-${pkt.signal.id}-${pkt.type}` : `callput-${Date.now()}`,
-        url: '/',
+        url: targetUrl,
         data: {
           type: pkt.type,
           signalId: pkt.signal?.id,
@@ -265,18 +271,19 @@ app.get('/api/auth/me', (req, res) => {
 });
 
 // Web Push public key & device subscription management
-app.get('/api/push/config', (_req, res) => {
-  const status = getPushStatus();
+app.get('/api/push/config', async (_req, res) => {
+  const status = await getPushStatusAsync();
   res.json({
     ok: true,
     publicKey: getPublicVapidKey(),
     configured: status.configured,
     subscriptionCount: status.subscriptionCount,
     firestoreSyncEnabled: status.firestoreSyncEnabled,
+    missingEnv: status.missingEnv,
   });
 });
 
-app.post('/api/push/subscribe', requireAuth, (req, res) => {
+app.post('/api/push/subscribe', requireAuth, async (req, res) => {
   const session = (req as express.Request & { sessionInfo?: SessionInfo }).sessionInfo;
   const sub = req.body?.subscription ?? req.body;
   const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint.trim() : '';
@@ -286,7 +293,7 @@ app.post('/api/push/subscribe', requireAuth, (req, res) => {
     res.status(400).json({ ok: false, error: 'Invalid push subscription payload' });
     return;
   }
-  const saved = savePushSubscription({
+  const { record, firestoreSaved } = await savePushSubscriptionAsync({
     endpoint,
     expirationTime: typeof sub?.expirationTime === 'number' ? sub.expirationTime : null,
     keys: { p256dh, auth: authKey },
@@ -294,28 +301,91 @@ app.post('/api/push/subscribe', requireAuth, (req, res) => {
     loginId: session?.loginId,
     userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
   });
-  res.json({ ok: true, subscription: saved, status: getPushStatus() });
+  const status = await getPushStatusAsync();
+  res.json({ ok: true, subscription: record, firestoreSaved, status });
 });
 
-app.post('/api/push/unsubscribe', requireAuth, (req, res) => {
+app.post('/api/push/resubscribe', async (req, res) => {
+  const oldEndpoint = typeof req.body?.oldEndpoint === 'string' ? req.body.oldEndpoint.trim() : '';
+  const sub = req.body?.subscription;
+  const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint.trim() : '';
+  const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh.trim() : '';
+  const authKey = typeof sub?.keys?.auth === 'string' ? sub.keys.auth.trim() : '';
+  if (!oldEndpoint.startsWith('https://') || !endpoint.startsWith('https://') || !p256dh || !authKey) {
+    res.status(400).json({ ok: false, error: 'Invalid resubscribe payload' });
+    return;
+  }
+  const ok = await replacePushSubscriptionEndpointAsync(oldEndpoint, {
+    endpoint,
+    expirationTime: typeof sub?.expirationTime === 'number' ? sub.expirationTime : null,
+    keys: { p256dh, auth: authKey },
+    userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
+  });
+  if (!ok) {
+    res.status(404).json({ ok: false, error: 'Prior subscription not found' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/push/unsubscribe', requireAuth, async (req, res) => {
   const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint.trim() : '';
   if (!endpoint) {
     res.status(400).json({ ok: false, error: 'endpoint is required' });
     return;
   }
-  const removed = removePushSubscription(endpoint);
-  res.json({ ok: true, removed, status: getPushStatus() });
+  const removed = await removePushSubscriptionAsync(endpoint);
+  res.json({ ok: true, removed, status: await getPushStatusAsync() });
 });
 
 app.post('/api/push/test', requireAuth, async (_req, res) => {
   const result = await sendPushToAll({
     title: "Rahul's Call-Put • Push Alerts Active",
-    body: 'Background trading notifications are working across your signed-in devices.',
-    tag: 'callput-test',
-    url: '/',
+    body: 'Closed-app trading notifications are active across all your signed-in devices.',
+    tag: `callput-test-${Date.now()}`,
+    url: '/tips',
   });
   res.json({ ok: true, ...result });
 });
+
+// Background cron scan endpoint for Vercel Pro cron or external 1-min schedulers (keeps closed-app pushes working 24/7)
+const handleCronScan: express.RequestHandler = async (req, res, next) => {
+  const cronSecret = (process.env.CRON_SECRET || '').trim();
+  if (cronSecret) {
+    const authHeader = req.headers.authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const querySecret = typeof req.query.secret === 'string' ? req.query.secret.trim() : '';
+    const isVercelCron = req.headers['x-vercel-cron'] === '1';
+    if (!isVercelCron && bearer !== cronSecret && querySecret !== cronSecret) {
+      res.status(401).json({ ok: false, error: 'Unauthorized cron request' });
+      return;
+    }
+  }
+  try {
+    await ensureMarketInitialized(!IS_SERVERLESS);
+    await market.refreshLiveOnDemand();
+    const pkt = runTickCycle(true);
+    const created = [];
+    for (const script of currentSettings.scripts) {
+      if (!script.enabled || script.isReferenceOnly || script.segment === 'COMEX') continue;
+      const sig = engine.evaluateScriptForNewSignal(script.id, Date.now(), false);
+      if (sig) created.push(sig);
+    }
+    await flushPendingPushes();
+    const status = await getPushStatusAsync();
+    res.json({
+      ok: true,
+      scannedAt: Date.now(),
+      openSignals: pkt.signalUpdates.length,
+      createdCount: created.length,
+      pushStatus: status,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+app.get('/api/cron/scan', handleCronScan);
+app.post('/api/cron/scan', handleCronScan);
 
 // Hydrate server memory from Firestore after cold starts or on new devices
 app.post('/api/store/hydrate', requireAuth, ensureMarketMiddleware, (req, res) => {
@@ -438,6 +508,8 @@ app.get('/api/tick', requireAuth, ensureMarketMiddleware, async (_req, res, next
       await market.refreshLiveOnDemand();
     }
     const pkt = runTickCycle(false);
+    // Critical on Vercel serverless: wait for any queued Web Push calls before freezing lambda
+    await flushPendingPushes(4500);
     res.json(pkt);
   } catch (err) {
     next(err);
@@ -601,7 +673,7 @@ app.post('/api/signals/:id/pin', requireAuth, ensureMarketMiddleware, (req, res)
   res.json(updated);
 });
 
-app.post('/api/signals/:id/close', requireAuth, ensureMarketMiddleware, (req, res) => {
+app.post('/api/signals/:id/close', requireAuth, ensureMarketMiddleware, async (req, res) => {
   const sigId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const outcome = req.body?.outcome === 'TGT1' ? 'TGT1' : 'EXIT';
   const closed = engine.manualCloseSignal(sigId, outcome);
@@ -609,18 +681,20 @@ app.post('/api/signals/:id/close', requireAuth, ensureMarketMiddleware, (req, re
     res.status(404).json({ error: 'Signal not found' });
     return;
   }
+  await flushPendingPushes(5000);
   const snapshot = engine.getDashboardSnapshot();
   broadcastFn({ type: 'SNAPSHOT', snapshot } satisfies SignalEventPacket);
   res.json(closed);
 });
 
-app.post('/api/scan', requireAuth, ensureMarketMiddleware, (_req, res) => {
+app.post('/api/scan', requireAuth, ensureMarketMiddleware, async (_req, res) => {
   const created = [];
   for (const script of currentSettings.scripts) {
     if (!script.enabled || script.isReferenceOnly || script.segment === 'COMEX') continue;
     const sig = engine.evaluateScriptForNewSignal(script.id, Date.now(), true);
     if (sig) created.push(sig);
   }
+  await flushPendingPushes(6000);
   const snapshot = engine.getDashboardSnapshot();
   broadcastFn({ type: 'SNAPSHOT', snapshot } satisfies SignalEventPacket);
   res.json({ createdCount: created.length, created, snapshot });

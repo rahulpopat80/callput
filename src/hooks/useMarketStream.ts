@@ -15,6 +15,10 @@ import {
   isOpenForTipsTab,
   sortTipsSignals,
 } from '../../shared/tipsRules';
+import {
+  mergeOpenSignalsStable,
+  reconcileTickOpenSignals,
+} from '../../shared/signalReconcile';
 import { playAlertChime } from '../utils/format';
 import { authFetch, wsUrl } from '../utils/auth';
 
@@ -34,6 +38,9 @@ export function useMarketStream(authToken: string | null) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const soundEnabledRef = useRef(true);
   const tickCounterRef = useRef(0);
+  const snapshotSeqRef = useRef(0);
+  const lastBgSnapshotMsRef = useRef(0);
+  const pinInFlightRef = useRef(false);
 
   const pushToast = useCallback((item: Omit<ToastItem, 'id' | 'timestamp'>) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -47,18 +54,25 @@ export function useMarketStream(authToken: string | null) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const fetchSnapshot = useCallback(async () => {
+  const fetchSnapshot = useCallback(async (authoritative = false) => {
     if (!authToken) return;
+    const mySeq = ++snapshotSeqRef.current;
     try {
       const res = await authFetch('/api/snapshot');
-      if (res.ok) {
+      if (res.ok && mySeq === snapshotSeqRef.current) {
         const data = (await res.json()) as DashboardSnapshot;
-        setSnapshot({
-          ...data,
-          openSignals: sortTipsSignals(data.openSignals.filter(isOpenForTipsTab)),
-          contractOverSignals: data.contractOverSignals.filter((s) =>
+        setSnapshot((prev) => {
+          const validOver = data.contractOverSignals.filter((s) =>
             isContractOverResult(s.result)
-          ),
+          );
+          const mergedOpen = prev
+            ? mergeOpenSignalsStable(prev.openSignals, data.openSignals, validOver, authoritative)
+            : sortTipsSignals(data.openSignals.filter(isOpenForTipsTab));
+          return {
+            ...data,
+            openSignals: mergedOpen,
+            contractOverSignals: validOver,
+          };
         });
         soundEnabledRef.current = data.settings.execution.soundEnabled;
       }
@@ -97,32 +111,15 @@ export function useMarketStream(authToken: string | null) {
           needsSnapshotRefresh = true;
           return prev;
         }
-        const updateMap = new Map(msg.signalUpdates.map((u) => [u.id, u]));
-        if (
-          msg.signalUpdates.length !== prev.openSignals.length ||
-          prev.openSignals.some((s) => !updateMap.has(s.id))
-        ) {
+        const reconciled = reconcileTickOpenSignals(prev.openSignals, msg.signalUpdates);
+        if (reconciled.hasMismatch) {
           needsSnapshotRefresh = true;
         }
-        const nextOpen = prev.openSignals.map((sig) => {
-          const u = updateMap.get(sig.id);
-          if (!u) return sig;
-          return {
-            ...sig,
-            liveRate: u.liveRate,
-            pnl: u.pnl,
-            underlyingLivePrice: u.underlyingLivePrice,
-            suggestion: u.suggestion,
-            trailingSl: u.trailingSl,
-            t1Hit: u.t1Hit,
-            chancePct: u.chancePct,
-          };
-        });
 
         return {
           ...prev,
           tickers: msg.tickers as TickerQuote[],
-          openSignals: sortTipsSignals(nextOpen.filter(isOpenForTipsTab)),
+          openSignals: reconciled.nextOpen,
           accuracy: msg.accuracy as AccuracyMetrics,
           accuracyInd1: msg.accuracyInd1 as AccuracyMetrics,
           accuracyInd2: msg.accuracyInd2 as AccuracyMetrics,
@@ -133,8 +130,14 @@ export function useMarketStream(authToken: string | null) {
           serverTimeMs: msg.serverTimeMs,
         };
       });
-      if (needsSnapshotRefresh) {
-        void fetchSnapshot();
+      const nowMs = Date.now();
+      if (
+        needsSnapshotRefresh &&
+        !pinInFlightRef.current &&
+        nowMs - lastBgSnapshotMsRef.current >= 4000
+      ) {
+        lastBgSnapshotMsRef.current = nowMs;
+        void fetchSnapshot(false);
       }
     };
 
@@ -207,16 +210,21 @@ export function useMarketStream(authToken: string | null) {
         try {
           const msg = JSON.parse(ev.data) as TickUpdatePacket | SignalEventPacket;
           if (msg.type === 'SNAPSHOT' && msg.snapshot) {
-            setSnapshot({
-              ...msg.snapshot,
-              openSignals: sortTipsSignals(
-                msg.snapshot.openSignals.filter(isOpenForTipsTab)
-              ),
-              contractOverSignals: msg.snapshot.contractOverSignals.filter((s) =>
+            const incoming = msg.snapshot;
+            setSnapshot((prev) => {
+              const validOver = incoming.contractOverSignals.filter((s) =>
                 isContractOverResult(s.result)
-              ),
+              );
+              const mergedOpen = prev
+                ? mergeOpenSignalsStable(prev.openSignals, incoming.openSignals, validOver, false)
+                : sortTipsSignals(incoming.openSignals.filter(isOpenForTipsTab));
+              return {
+                ...incoming,
+                openSignals: mergedOpen,
+                contractOverSignals: validOver,
+              };
             });
-            soundEnabledRef.current = msg.snapshot.settings.execution.soundEnabled;
+            soundEnabledRef.current = incoming.settings.execution.soundEnabled;
           } else if (msg.type === 'TICK_BATCH') {
             applyTickBatch(msg);
           } else if (msg.type === 'NEW_SIGNAL' && msg.signal) {
@@ -297,6 +305,7 @@ export function useMarketStream(authToken: string | null) {
 
   const togglePin = useCallback(async (signalId: string) => {
     let previousPinned: boolean | null = null;
+    pinInFlightRef.current = true;
     setSnapshot((prev) => {
       if (!prev) return prev;
       const target = prev.openSignals.find((s) => s.id === signalId);
@@ -327,7 +336,6 @@ export function useMarketStream(authToken: string | null) {
             return { ...prev, openSignals: nextOpen };
           });
         }
-        await fetchSnapshot();
       } else if (previousPinned !== null) {
         const revert = previousPinned;
         setSnapshot((prev) => {
@@ -357,8 +365,10 @@ export function useMarketStream(authToken: string | null) {
           };
         });
       }
+    } finally {
+      pinInFlightRef.current = false;
     }
-  }, [fetchSnapshot]);
+  }, []);
 
   const closeSignal = useCallback(
     async (signalId: string, outcome: 'TGT1' | 'EXIT' = 'EXIT') => {

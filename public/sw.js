@@ -12,8 +12,8 @@ self.addEventListener('push', (event) => {
   let payload = {
     title: "Rahul's Call-Put Module",
     body: 'New live trading update available.',
-    tag: 'rcpm-signal',
-    url: '/',
+    tag: `rcpm-${Date.now()}`,
+    url: '/tips',
     icon: '/logo.jpg',
     badge: '/logo.jpg',
     data: {},
@@ -36,8 +36,9 @@ self.addEventListener('push', (event) => {
     renotify: true,
     requireInteraction: true,
     vibrate: [200, 100, 200, 100, 300],
+    timestamp: payload.timestamp || Date.now(),
     data: {
-      url: payload.url || '/',
+      url: payload.url || '/tips',
       ...(payload.data || {}),
     },
   };
@@ -47,14 +48,14 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/tips';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
       for (const client of clientList) {
         if ('focus' in client) {
           client.focus();
-          if (targetUrl !== '/' && 'navigate' in client) {
+          if (targetUrl && targetUrl !== '/' && 'navigate' in client) {
             return client.navigate(targetUrl);
           }
           return client;
@@ -65,5 +66,56 @@ self.addEventListener('notificationclick', (event) => {
       }
       return undefined;
     })
+  );
+});
+
+/* Automatically re-subscribe when Chrome/Safari rotates a device push endpoint */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const oldEndpoint = event.oldSubscription && event.oldSubscription.endpoint;
+        if (!oldEndpoint) return;
+        const cfgRes = await fetch('/api/push/config');
+        if (!cfgRes.ok) return;
+        const cfg = await cfgRes.json();
+        if (!cfg || !cfg.publicKey) return;
+
+        const base64 = cfg.publicKey
+          .padEnd(cfg.publicKey.length + ((4 - (cfg.publicKey.length % 4)) % 4), '=')
+          .replace(/-/g, '+')
+          .replace(/_/g, '/');
+        const raw = atob(base64);
+        const appServerKey = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) appServerKey[i] = raw.charCodeAt(i);
+
+        const nextSub =
+          event.newSubscription ||
+          (await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: appServerKey,
+          }));
+        if (!nextSub) return;
+
+        const json = nextSub.toJSON();
+        await fetch('/api/push/resubscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            oldEndpoint,
+            subscription: {
+              endpoint: nextSub.endpoint,
+              expirationTime: nextSub.expirationTime,
+              keys: {
+                p256dh: (json.keys && json.keys.p256dh) || '',
+                auth: (json.keys && json.keys.auth) || '',
+              },
+            },
+          }),
+        });
+      } catch {
+        // retry on next app open via syncExistingPushSubscription
+      }
+    })()
   );
 });

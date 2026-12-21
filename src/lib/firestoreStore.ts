@@ -17,6 +17,7 @@ import {
   TradeSignal,
 } from '../../shared/types';
 import { emailToDocId, isAllowedGoogleEmail, normalizeEmail } from '../../shared/authAllowlist';
+import { isContractOverResult, isOpenForTipsTab } from '../../shared/tipsRules';
 import { auth, db } from './firebase';
 
 export enum OperationType {
@@ -149,8 +150,8 @@ export async function loadFirestoreBundle(): Promise<FirestoreHydrationBundle | 
     signalsSnap.forEach((d) => {
       const s = d.data() as TradeSignal;
       if (!s?.id) return;
-      if (s.result === 'OPEN') openSignals.push(s);
-      else contractOverSignals.push(s);
+      if (isContractOverResult(s.result)) contractOverSignals.push(s);
+      else if (isOpenForTipsTab(s)) openSignals.push(s);
     });
 
     const dailyArchive: Record<string, DailyPositionRow> = {};

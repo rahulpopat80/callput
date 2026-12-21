@@ -46,6 +46,7 @@ import {
   registerAppServiceWorker,
   sendTestWebPush,
   subscribeToWebPush,
+  syncExistingPushSubscription,
   unsubscribeFromWebPush,
 } from './lib/webPush';
 import {
@@ -131,6 +132,18 @@ export function App() {
     });
   }, []);
 
+  // Automatically re-sync this signed-in device's push token if permission is already granted
+  useEffect(() => {
+    if (!authToken) return;
+    let active = true;
+    void syncExistingPushSubscription({ apiBase: apiUrl(''), authToken }).then((ok) => {
+      if (active && ok) setPushSubscribed(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [authToken]);
+
   // Hydrate server memory from Firestore (call-put DB) when signed in with Firebase Auth
   useEffect(() => {
     if (!authToken || !authEmail || firestoreHydrated) return;
@@ -198,15 +211,36 @@ export function App() {
       }
       setPushSubscribed(true);
       if (res.serverConfigured) {
-        await sendTestWebPush({ apiBase: apiUrl(''), authToken });
+        const testRes = await sendTestWebPush({ apiBase: apiUrl(''), authToken });
+        const sentCount = testRes.sent ?? 0;
+        const missing = testRes.missingEnv ?? res.missingEnv ?? [];
+        if (sentCount > 0) {
+          pushToast({
+            kind: 'WIN',
+            title: 'Background Push Alerts Active',
+            message:
+              missing.includes('FIREBASE_SERVICE_ACCOUNT_JSON')
+                ? `Test push sent to ${sentCount} device(s). Add FIREBASE_SERVICE_ACCOUNT_JSON on Vercel so all devices sync permanently.`
+                : `Test push delivered to ${sentCount} signed-in device(s) — works even when app is closed!`,
+          });
+        } else {
+          pushToast({
+            kind: 'INFO',
+            title: 'Subscribed — Delivery Needs Setup',
+            message:
+              missing.length > 0
+                ? `Missing on server: ${missing.join(', ')}. Add in Vercel Environment Variables.`
+                : 'Device registered! Could not confirm push delivery yet — check browser notification settings.',
+          });
+        }
+      } else {
+        pushToast({
+          kind: 'INFO',
+          title: 'Subscribed — Server Key Missing',
+          message:
+            'Add VAPID_PRIVATE_KEY (and FIREBASE_SERVICE_ACCOUNT_JSON for multi-device sync) in Vercel Environment Variables.',
+        });
       }
-      pushToast({
-        kind: 'WIN',
-        title: 'Background Push Alerts Active',
-        message: res.serverConfigured
-          ? 'This device will receive live alerts even when the app is closed.'
-          : 'Subscribed! Add VAPID_PRIVATE_KEY on Vercel env vars to deliver closed-app pushes.',
-      });
     } finally {
       setPushBusy(false);
     }
