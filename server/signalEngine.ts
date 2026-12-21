@@ -25,6 +25,7 @@ import {
   estimateTgtPoints,
   meetsMinProfitPotential,
 } from '../shared/tgtPoints.ts';
+import { isOptionContractVerified } from '../shared/optionContractGuard.ts';
 import {
   analyzeScriptIndicators,
   computeExpiryForScript,
@@ -832,13 +833,34 @@ export class SignalEngine {
               t2: settings.stocks.tgt2AtrMultiplier,
             };
 
-    const entry = this.roundOpt(curOptBar.close, script);
+    const ist = getIstParts(nowMs);
+    const officialOptExp = this.market.getOfficialOptionExpiry(script.id);
+    const verifiedLtp = this.market.getVerifiedOptionLtp(script.id, strike, side);
+    const verification = isOptionContractVerified({
+      feedMode: settings.execution.feedMode,
+      segment: script.segment,
+      officialExpDate: officialOptExp,
+      officialLtp: verifiedLtp,
+    });
+    if (!verification.ok) {
+      if (!isHistoricalScan) {
+        console.log(
+          `[VERIFY] Skipped ${script.id} ${strike} ${side}: ${verification.reason}`
+        );
+      }
+      return null;
+    }
+
+    const entry = this.roundOpt(
+      settings.execution.feedMode === 'LIVE_HYBRID' && verifiedLtp && verifiedLtp > 0
+        ? verifiedLtp
+        : curOptBar.close,
+      script
+    );
     const sl = this.roundOpt(Math.max(1, entry - mults.sl * optAtr), script);
     const target1 = this.roundOpt(entry + mults.t1 * optAtr, script);
     const target2 = this.roundOpt(entry + mults.t2 * optAtr, script);
 
-    const ist = getIstParts(nowMs);
-    const officialOptExp = this.market.getOfficialOptionExpiry(script.id);
     const expiryInfo = computeExpiryForScript(
       script,
       nowMs,
@@ -923,6 +945,19 @@ export class SignalEngine {
     for (const sig of this.store.openSignals) {
       const state = this.market.getState(sig.scriptId);
       if (!state || !this.market.isMarketOpen(state.script, nowMs)) {
+        stillOpen.push(sig);
+        continue;
+      }
+
+      const verifiedLtpNow = this.market.getVerifiedOptionLtp(
+        sig.scriptId,
+        sig.strikePrice,
+        sig.callPut
+      );
+      if (settings.execution.feedMode === 'LIVE_HYBRID' && !verifiedLtpNow) {
+        // Keep open signal safely in Tips Tab when live exchange option quote is temporarily unavailable
+        // — never falsely trigger SL Hit or Tgt-2 Achieve from a synthetic price jump!
+        sig.underlyingLivePrice = state.price;
         stillOpen.push(sig);
         continue;
       }

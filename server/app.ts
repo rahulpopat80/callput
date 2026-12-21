@@ -3,10 +3,12 @@ import cors from 'cors';
 import {
   ModuleSettings,
   OptionSide,
+  SignalEventItem,
   SignalEventPacket,
   TickUpdatePacket,
 } from '../shared/types.ts';
 import { isContractOverResult, isOpenForTipsTab } from '../shared/tipsRules.ts';
+import { isDdMmmYyyyTradingDay } from '../shared/marketHolidays.ts';
 import { DEFAULT_SETTINGS } from './defaults.ts';
 import {
   changePassword,
@@ -64,11 +66,46 @@ export function getCurrentSettings(): ModuleSettings {
 }
 
 export const market = new MarketDataManager(() => currentSettings);
+market.setOpenSignalStrikesProvider(() =>
+  store.openSignals.map((s) => ({
+    scriptId: s.scriptId,
+    strike: s.strikePrice,
+    side: s.callPut,
+  }))
+);
+
+const recentSignalEvents: SignalEventItem[] = [];
+const MAX_RECENT_EVENTS = 50;
+const RECENT_EVENT_TTL_MS = 90_000;
+
+function recordSignalEvent(pkt: SignalEventPacket): void {
+  if (pkt.type !== 'NEW_SIGNAL' && pkt.type !== 'SIGNAL_CLOSED' && pkt.type !== 'SIGNAL_UPDATED') {
+    return;
+  }
+  const now = Date.now();
+  const sigId = pkt.signal?.id || 'global';
+  const bucket = Math.floor(now / 10_000);
+  const eventId = `${pkt.type}-${sigId}-${pkt.type === 'SIGNAL_UPDATED' ? bucket : 'once'}`;
+  if (recentSignalEvents.some((e) => e.eventId === eventId)) return;
+  recentSignalEvents.unshift({
+    eventId,
+    timestamp: now,
+    type: pkt.type,
+    signal: pkt.signal ? { ...pkt.signal } : undefined,
+    alertTitle: pkt.alertTitle,
+    alertMessage: pkt.alertMessage,
+  });
+  while (recentSignalEvents.length > MAX_RECENT_EVENTS) {
+    recentSignalEvents.pop();
+  }
+}
+
 export const engine = new SignalEngine(
   market,
   store,
   () => currentSettings,
   (pkt: SignalEventPacket) => {
+    recordSignalEvent(pkt);
     broadcastFn(pkt);
     if (
       (pkt.type === 'NEW_SIGNAL' || pkt.type === 'SIGNAL_CLOSED' || pkt.type === 'SIGNAL_UPDATED') &&
@@ -152,6 +189,10 @@ export function runTickCycle(emitBroadcast = true): TickUpdatePacket {
     engine.evaluateScriptForNewSignal(id, nowMs);
   }
 
+  const activeSignalEvents = recentSignalEvents.filter(
+    (e) => nowMs - e.timestamp <= RECENT_EVENT_TTL_MS
+  );
+
   const pkt: TickUpdatePacket = {
     type: 'TICK_BATCH',
     serverTimeMs: nowMs,
@@ -166,6 +207,7 @@ export function runTickCycle(emitBroadcast = true): TickUpdatePacket {
       t1Hit: s.t1Hit,
       chancePct: s.chancePct,
     })),
+    signalEvents: activeSignalEvents.length > 0 ? activeSignalEvents : undefined,
     accuracy: engine.getAccuracy(),
     accuracyInd1: engine.getAccuracyByType("Rahul's Ind 1"),
     accuracyInd2: engine.getAccuracyByType("Rahul's Ind 2"),
@@ -415,8 +457,11 @@ app.post('/api/store/hydrate', requireAuth, ensureMarketMiddleware, (req, res) =
   }
 
   if (Array.isArray(body.openSignals) && body.openSignals.length > 0 && store.openSignals.length === 0) {
-    store.openSignals = body.openSignals.filter((s: { result?: string }) =>
-      s && typeof s === 'object' && isOpenForTipsTab({ result: (s.result ?? 'OPEN') as 'OPEN' })
+    store.openSignals = body.openSignals.filter((s: { result?: string; expDate?: string }) =>
+      s &&
+      typeof s === 'object' &&
+      isOpenForTipsTab({ result: (s.result ?? 'OPEN') as 'OPEN' }) &&
+      (!s.expDate || isDdMmmYyyyTradingDay(s.expDate))
     );
     changed = true;
   }
@@ -425,6 +470,7 @@ app.post('/api/store/hydrate', requireAuth, ensureMarketMiddleware, (req, res) =
     const existingOpenIds = new Set(store.openSignals.map((s) => s.id));
     for (const s of body.contractOverSignals) {
       if (!s || !s.id) continue;
+      if (s.expDate && !isDdMmmYyyyTradingDay(s.expDate)) continue;
       if (isContractOverResult(s.result)) {
         if (!existingOverIds.has(s.id)) {
           store.contractOverSignals.push(s);

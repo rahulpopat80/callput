@@ -12,6 +12,7 @@ import {
 } from '../shared/types.ts';
 import { DEFAULT_SETTINGS } from './defaults.ts';
 import { getIstParts } from './indicators.ts';
+import { isDdMmmYyyyTradingDay } from '../shared/marketHolidays.ts';
 
 const DATA_DIR =
   process.env.DATA_DIR ||
@@ -146,7 +147,16 @@ export function loadSettings(): ModuleSettings {
       Array.isArray(parsed.scripts) && parsed.scripts.length > 0
         ? [...parsed.scripts]
         : structuredClone(DEFAULT_SETTINGS.scripts);
-    // Ensure new live USD reference boxes (XAUUSD, XAGUSD) exist even when upgrading older config.json
+    // Ensure new live USD reference boxes (XAUUSD, XAGUSD) exist and MCX strike steps match real exchange contracts
+    for (const s of existingScripts) {
+      if (s.id === 'GOLDM' && s.strikeStep !== 500) {
+        s.strikeStep = 500;
+        s.expiryWeekday = 2;
+      } else if (s.id === 'SILVERM' && s.strikeStep !== 1000) {
+        s.strikeStep = 1000;
+        s.expiryWeekday = 1;
+      }
+    }
     for (const defScript of DEFAULT_SETTINGS.scripts) {
       if (
         (defScript.id === 'XAUUSD' || defScript.id === 'XAGUSD') &&
@@ -220,6 +230,7 @@ export function loadStore(): PersistedStore {
       massages: Array.isArray(parsed.massages) ? parsed.massages : [],
     };
     deduplicateStoreSignals(loaded);
+    purgeInvalidExpirySignals(loaded);
     return loaded;
   } catch {
     return {
@@ -230,6 +241,25 @@ export function loadStore(): PersistedStore {
       massages: [],
     };
   }
+}
+
+/**
+ * Removes any stale signal whose option expiry date falls on a weekend or Indian trading holiday
+ * (for example, legacy MCX entries created with synthetic holiday expiry 25DEC2026).
+ */
+export function purgeInvalidExpirySignals(store: PersistedStore): number {
+  const isValidSig = (sig: TradeSignal): boolean =>
+    !sig.expDate || isDdMmmYyyyTradingDay(sig.expDate);
+  const beforeOpen = store.openSignals.length;
+  const beforeOver = store.contractOverSignals.length;
+  store.openSignals = store.openSignals.filter(isValidSig);
+  store.contractOverSignals = store.contractOverSignals.filter(isValidSig);
+  const removed = (beforeOpen - store.openSignals.length) + (beforeOver - store.contractOverSignals.length);
+  if (removed > 0) {
+    console.log(`[EXPIRY-GUARD] Removed ${removed} legacy signal(s) with holiday/invalid expiry date`);
+    saveStore(store);
+  }
+  return removed;
 }
 
 /**

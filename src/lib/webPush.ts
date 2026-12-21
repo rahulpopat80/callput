@@ -279,3 +279,103 @@ export async function sendTestWebPush(opts: {
     return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
   }
 }
+
+const NOTIF_DEDUP_KEY = 'rcpm_notif_tags_v1';
+const NOTIF_DEDUP_TTL_MS = 10 * 60 * 1000;
+const memoryShownTags = new Map<string, number>();
+
+function markNotificationTagShown(tag: string): boolean {
+  const now = Date.now();
+  // Prune expired tags
+  for (const [k, ts] of memoryShownTags.entries()) {
+    if (now - ts > NOTIF_DEDUP_TTL_MS) memoryShownTags.delete(k);
+  }
+  try {
+    const raw = localStorage.getItem(NOTIF_DEDUP_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      for (const [k, ts] of Object.entries(parsed)) {
+        if (typeof ts === 'number' && now - ts <= NOTIF_DEDUP_TTL_MS) {
+          if (!memoryShownTags.has(k)) memoryShownTags.set(k, ts);
+        }
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (memoryShownTags.has(tag)) return false;
+  memoryShownTags.set(tag, now);
+  try {
+    const obj: Record<string, number> = {};
+    for (const [k, ts] of memoryShownTags.entries()) obj[k] = ts;
+    localStorage.setItem(NOTIF_DEDUP_KEY, JSON.stringify(obj));
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
+/**
+ * Displays a real OS/device notification on mobile (Android Chrome/PWA) and desktop
+ * whenever Notification permission is granted — works even when VAPID_PRIVATE_KEY isn't
+ * configured yet and when the app runs on Vercel HTTP polling.
+ * Deduplicated by `tag` so it never double-fires alongside background Web Push.
+ */
+export async function showLocalSignalNotification(opts: {
+  title: string;
+  body: string;
+  tag: string;
+  url?: string;
+}): Promise<boolean> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+  if (!markNotificationTagShown(opts.tag)) return false;
+
+  const targetUrl = opts.url || '/tips';
+  const notifOptions: NotificationOptions & {
+    renotify?: boolean;
+    vibrate?: number[];
+  } = {
+    body: opts.body,
+    icon: '/logo.jpg',
+    badge: '/logo.jpg',
+    tag: opts.tag,
+    renotify: false,
+    requireInteraction: true,
+    vibrate: [200, 100, 200, 100, 300],
+    data: { url: targetUrl },
+  };
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg =
+        (await navigator.serviceWorker.getRegistration('/')) ||
+        (await navigator.serviceWorker.ready.catch(() => undefined));
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(opts.title, notifOptions);
+        return true;
+      }
+    }
+  } catch {
+    // fall through to window Notification fallback
+  }
+
+  try {
+    const n = new Notification(opts.title, {
+      body: opts.body,
+      icon: '/logo.jpg',
+      tag: opts.tag,
+    });
+    n.onclick = () => {
+      window.focus();
+      if (targetUrl && window.location.pathname !== targetUrl) {
+        window.history.pushState({}, '', targetUrl);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+      n.close();
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}

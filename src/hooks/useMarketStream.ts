@@ -19,8 +19,59 @@ import {
   mergeOpenSignalsStable,
   reconcileTickOpenSignals,
 } from '../../shared/signalReconcile';
+import { isDdMmmYyyyTradingDay } from '../../shared/marketHolidays';
+import { showLocalSignalNotification } from '../lib/webPush';
 import { playAlertChime } from '../utils/format';
 import { authFetch, wsUrl } from '../utils/auth';
+
+const OPEN_SIGNALS_CACHE_KEY = 'rcpm_open_signals_v8';
+const SEEN_EVENTS_CACHE_KEY = 'rcpm_seen_events_v1';
+
+function loadCachedOpenSignals(): TradeSignal[] {
+  try {
+    const raw = localStorage.getItem(OPEN_SIGNALS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (s: TradeSignal) =>
+        s &&
+        s.id &&
+        isOpenForTipsTab(s) &&
+        (!s.expDate || isDdMmmYyyyTradingDay(s.expDate))
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedOpenSignals(list: readonly TradeSignal[]): void {
+  try {
+    localStorage.setItem(OPEN_SIGNALS_CACHE_KEY, JSON.stringify(list));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function loadSeenEventIds(): Set<string> {
+  try {
+    const raw = localStorage.getItem(SEEN_EVENTS_CACHE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.slice(0, 200)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeenEventIds(ids: Set<string>): void {
+  try {
+    const arr = Array.from(ids).slice(-200);
+    localStorage.setItem(SEEN_EVENTS_CACHE_KEY, JSON.stringify(arr));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface ToastItem {
   id: string;
@@ -41,6 +92,7 @@ export function useMarketStream(authToken: string | null) {
   const snapshotSeqRef = useRef(0);
   const lastBgSnapshotMsRef = useRef(0);
   const pinInFlightRef = useRef(false);
+  const seenEventIdsRef = useRef<Set<string>>(loadSeenEventIds());
 
   const pushToast = useCallback((item: Omit<ToastItem, 'id' | 'timestamp'>) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -54,6 +106,86 @@ export function useMarketStream(authToken: string | null) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const handleIncomingSignalEvent = useCallback(
+    (evt: {
+      eventId: string;
+      type: 'NEW_SIGNAL' | 'SIGNAL_CLOSED' | 'SIGNAL_UPDATED';
+      signal?: TradeSignal;
+      alertTitle?: string;
+      alertMessage?: string;
+    }, onRefreshNeeded?: () => void) => {
+      if (seenEventIdsRef.current.has(evt.eventId)) return;
+      seenEventIdsRef.current.add(evt.eventId);
+      saveSeenEventIds(seenEventIdsRef.current);
+
+      const targetUrl = evt.signal?.scriptId
+        ? `/chart/${encodeURIComponent(evt.signal.scriptId)}?signal=${encodeURIComponent(evt.signal.id)}`
+        : '/tips';
+      const notifTag = evt.signal ? `sig-${evt.signal.id}-${evt.type}` : evt.eventId;
+
+      if (evt.type === 'NEW_SIGNAL' && evt.signal) {
+        const newSig = evt.signal;
+        if (newSig.expDate && !isDdMmmYyyyTradingDay(newSig.expDate)) return;
+        const dedupKey = (s: { scriptId?: string; scriptName?: string; date?: string; time?: string; entry: number }) =>
+          `${String(s.scriptId || s.scriptName || '').trim().toUpperCase().replace(/\s+/g, '')}|${String(s.date || '').trim()}|${String(s.time || '').trim().toUpperCase().replace(/\s+/g, ' ')}|${Number(s.entry).toFixed(2)}`;
+        const newKey = dedupKey(newSig);
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          if (
+            prev.openSignals.some((s) => s.id === newSig.id || dedupKey(s) === newKey) ||
+            prev.contractOverSignals.some((s) => s.id === newSig.id || dedupKey(s) === newKey)
+          ) {
+            return prev;
+          }
+          const nextOpen = sortTipsSignals([newSig, ...prev.openSignals].filter(isOpenForTipsTab));
+          saveCachedOpenSignals(nextOpen);
+          return { ...prev, openSignals: nextOpen };
+        });
+        const title = evt.alertTitle || `New ${newSig.callPut} Signal: ${newSig.scriptName}`;
+        const message = evt.alertMessage || `Entry ₹${newSig.entry} | Tgt1 ₹${newSig.target1}`;
+        if (soundEnabledRef.current) playAlertChime('NEW');
+        pushToast({ kind: 'NEW', title, message, signal: newSig });
+        void showLocalSignalNotification({ title, body: message, tag: notifTag, url: targetUrl });
+      } else if (evt.type === 'SIGNAL_UPDATED' && evt.signal) {
+        const updatedSig = evt.signal;
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          const nextOpen = sortTipsSignals(
+            prev.openSignals.map((s) =>
+              s.id === updatedSig.id ? { ...s, ...updatedSig, t1Hit: true } : s
+            )
+          );
+          saveCachedOpenSignals(nextOpen);
+          return { ...prev, openSignals: nextOpen };
+        });
+        const title = evt.alertTitle || `Target 1 Hit • ${updatedSig.scriptName}`;
+        const message = evt.alertMessage || `Hold for Target-2 ₹${updatedSig.target2}`;
+        if (soundEnabledRef.current) playAlertChime('WIN');
+        pushToast({ kind: 'WIN', title, message, signal: updatedSig });
+        void showLocalSignalNotification({ title, body: message, tag: notifTag, url: targetUrl });
+      } else if (evt.type === 'SIGNAL_CLOSED' && evt.signal) {
+        const closedSig = evt.signal;
+        const isWin = closedSig.result !== 'SL Hit';
+        const title = evt.alertTitle || `${closedSig.result} • ${closedSig.scriptName}`;
+        const message = evt.alertMessage || `Moved to CONTRACT OVER`;
+        setSnapshot((prev) => {
+          if (!prev) return prev;
+          const nextOpen = prev.openSignals.filter((s) => s.id !== closedSig.id);
+          const nextOver = prev.contractOverSignals.some((s) => s.id === closedSig.id)
+            ? prev.contractOverSignals
+            : [closedSig, ...prev.contractOverSignals];
+          saveCachedOpenSignals(nextOpen);
+          return { ...prev, openSignals: nextOpen, contractOverSignals: nextOver };
+        });
+        onRefreshNeeded?.();
+        if (soundEnabledRef.current) playAlertChime(isWin ? 'WIN' : 'SL');
+        pushToast({ kind: isWin ? 'WIN' : 'SL', title, message, signal: closedSig });
+        void showLocalSignalNotification({ title, body: message, tag: notifTag, url: '/over' });
+      }
+    },
+    [pushToast]
+  );
+
   const fetchSnapshot = useCallback(async (authoritative = false) => {
     if (!authToken) return;
     const mySeq = ++snapshotSeqRef.current;
@@ -62,12 +194,20 @@ export function useMarketStream(authToken: string | null) {
       if (res.ok && mySeq === snapshotSeqRef.current) {
         const data = (await res.json()) as DashboardSnapshot;
         setSnapshot((prev) => {
-          const validOver = data.contractOverSignals.filter((s) =>
-            isContractOverResult(s.result)
+          const validOver = data.contractOverSignals.filter(
+            (s) => isContractOverResult(s.result) && (!s.expDate || isDdMmmYyyyTradingDay(s.expDate))
           );
-          const mergedOpen = prev
-            ? mergeOpenSignalsStable(prev.openSignals, data.openSignals, validOver, authoritative)
-            : sortTipsSignals(data.openSignals.filter(isOpenForTipsTab));
+          const validIncomingOpen = data.openSignals.filter(
+            (s) => isOpenForTipsTab(s) && (!s.expDate || isDdMmmYyyyTradingDay(s.expDate))
+          );
+          const baseOpen = prev ? prev.openSignals : loadCachedOpenSignals();
+          const mergedOpen = mergeOpenSignalsStable(
+            baseOpen,
+            validIncomingOpen,
+            validOver,
+            authoritative
+          );
+          saveCachedOpenSignals(mergedOpen);
           return {
             ...data,
             openSignals: mergedOpen,
@@ -116,6 +256,7 @@ export function useMarketStream(authToken: string | null) {
           needsSnapshotRefresh = true;
         }
 
+        saveCachedOpenSignals(reconciled.nextOpen);
         return {
           ...prev,
           tickers: msg.tickers as TickerQuote[],
@@ -130,6 +271,13 @@ export function useMarketStream(authToken: string | null) {
           serverTimeMs: msg.serverTimeMs,
         };
       });
+      if (Array.isArray(msg.signalEvents) && msg.signalEvents.length > 0) {
+        for (const evt of msg.signalEvents) {
+          handleIncomingSignalEvent(evt, () => {
+            void fetchSnapshot(false);
+          });
+        }
+      }
       const nowMs = Date.now();
       if (
         needsSnapshotRefresh &&
@@ -212,12 +360,15 @@ export function useMarketStream(authToken: string | null) {
           if (msg.type === 'SNAPSHOT' && msg.snapshot) {
             const incoming = msg.snapshot;
             setSnapshot((prev) => {
-              const validOver = incoming.contractOverSignals.filter((s) =>
-                isContractOverResult(s.result)
+              const validOver = incoming.contractOverSignals.filter(
+                (s) => isContractOverResult(s.result) && (!s.expDate || isDdMmmYyyyTradingDay(s.expDate))
               );
-              const mergedOpen = prev
-                ? mergeOpenSignalsStable(prev.openSignals, incoming.openSignals, validOver, false)
-                : sortTipsSignals(incoming.openSignals.filter(isOpenForTipsTab));
+              const validIncomingOpen = incoming.openSignals.filter(
+                (s) => isOpenForTipsTab(s) && (!s.expDate || isDdMmmYyyyTradingDay(s.expDate))
+              );
+              const baseOpen = prev ? prev.openSignals : loadCachedOpenSignals();
+              const mergedOpen = mergeOpenSignalsStable(baseOpen, validIncomingOpen, validOver, false);
+              saveCachedOpenSignals(mergedOpen);
               return {
                 ...incoming,
                 openSignals: mergedOpen,
@@ -228,39 +379,26 @@ export function useMarketStream(authToken: string | null) {
           } else if (msg.type === 'TICK_BATCH') {
             applyTickBatch(msg);
           } else if (msg.type === 'NEW_SIGNAL' && msg.signal) {
-            const newSig = msg.signal;
-            const dedupKey = (s: { scriptId?: string; scriptName?: string; date?: string; time?: string; entry: number }) =>
-              `${String(s.scriptId || s.scriptName || '').trim().toUpperCase().replace(/\s+/g, '')}|${String(s.date || '').trim()}|${String(s.time || '').trim().toUpperCase().replace(/\s+/g, ' ')}|${Number(s.entry).toFixed(2)}`;
-            const newKey = dedupKey(newSig);
-            setSnapshot((prev) => {
-              if (!prev) return prev;
-              if (
-                prev.openSignals.some((s) => s.id === newSig.id || dedupKey(s) === newKey) ||
-                prev.contractOverSignals.some((s) => s.id === newSig.id || dedupKey(s) === newKey)
-              ) {
-                return prev;
-              }
-              const nextOpen = sortTipsSignals([newSig, ...prev.openSignals].filter(isOpenForTipsTab));
-              return { ...prev, openSignals: nextOpen };
-            });
-            if (soundEnabledRef.current) playAlertChime('NEW');
-            pushToast({
-              kind: 'NEW',
-              title: msg.alertTitle || `New ${newSig.callPut} Signal: ${newSig.scriptName}`,
-              message: msg.alertMessage || `Entry ₹${newSig.entry} | Tgt1 ₹${newSig.target1}`,
-              signal: newSig,
+            handleIncomingSignalEvent({
+              eventId: `NEW_SIGNAL-${msg.signal.id}-once`,
+              type: 'NEW_SIGNAL',
+              signal: msg.signal,
+              alertTitle: msg.alertTitle,
+              alertMessage: msg.alertMessage,
             });
           } else if (msg.type === 'SIGNAL_CLOSED' && msg.signal) {
-            const closedSig = msg.signal;
-            void fetchSnapshot();
-            const isWin = closedSig.result !== 'SL Hit';
-            if (soundEnabledRef.current) playAlertChime(isWin ? 'WIN' : 'SL');
-            pushToast({
-              kind: isWin ? 'WIN' : 'SL',
-              title: msg.alertTitle || `${closedSig.result} • ${closedSig.scriptName}`,
-              message: msg.alertMessage || `Moved to CONTRACT OVER`,
-              signal: closedSig,
-            });
+            handleIncomingSignalEvent(
+              {
+                eventId: `SIGNAL_CLOSED-${msg.signal.id}-once`,
+                type: 'SIGNAL_CLOSED',
+                signal: msg.signal,
+                alertTitle: msg.alertTitle,
+                alertMessage: msg.alertMessage,
+              },
+              () => {
+                void fetchSnapshot(false);
+              }
+            );
           } else if (msg.type === 'NEW_MASSAGE' && msg.massage) {
             const m = msg.massage;
             setSnapshot((prev) => {
@@ -269,7 +407,17 @@ export function useMarketStream(authToken: string | null) {
               return { ...prev, massages: [m, ...prev.massages].slice(0, 200) };
             });
           } else if (msg.type === 'SIGNAL_UPDATED') {
-            void fetchSnapshot();
+            if (msg.signal) {
+              const bucket = Math.floor(Date.now() / 10_000);
+              handleIncomingSignalEvent({
+                eventId: `SIGNAL_UPDATED-${msg.signal.id}-${bucket}`,
+                type: 'SIGNAL_UPDATED',
+                signal: msg.signal,
+                alertTitle: msg.alertTitle,
+                alertMessage: msg.alertMessage,
+              });
+            }
+            void fetchSnapshot(false);
           }
         } catch {
           // ignore malformed frames
@@ -301,7 +449,7 @@ export function useMarketStream(authToken: string | null) {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) ws.close();
     };
-  }, [authToken, fetchSnapshot, pushToast]);
+  }, [authToken, fetchSnapshot, handleIncomingSignalEvent]);
 
   const togglePin = useCallback(async (signalId: string) => {
     let previousPinned: boolean | null = null;
@@ -392,7 +540,12 @@ export function useMarketStream(authToken: string | null) {
     });
     if (res.ok) {
       const data = (await res.json()) as DashboardSnapshot;
-      setSnapshot(data);
+      setSnapshot((prev) => {
+        const validOver = data.contractOverSignals.filter((s) => isContractOverResult(s.result));
+        const mergedOpen = mergeOpenSignalsStable(prev?.openSignals ?? [], data.openSignals, validOver, false);
+        saveCachedOpenSignals(mergedOpen);
+        return { ...data, openSignals: mergedOpen, contractOverSignals: validOver };
+      });
       soundEnabledRef.current = data.settings.execution.soundEnabled;
     }
   }, []);
@@ -401,7 +554,12 @@ export function useMarketStream(authToken: string | null) {
     const res = await authFetch('/api/settings/reset', { method: 'POST' });
     if (res.ok) {
       const data = (await res.json()) as DashboardSnapshot;
-      setSnapshot(data);
+      setSnapshot((prev) => {
+        const validOver = data.contractOverSignals.filter((s) => isContractOverResult(s.result));
+        const mergedOpen = mergeOpenSignalsStable(prev?.openSignals ?? [], data.openSignals, validOver, false);
+        saveCachedOpenSignals(mergedOpen);
+        return { ...data, openSignals: mergedOpen, contractOverSignals: validOver };
+      });
       soundEnabledRef.current = data.settings.execution.soundEnabled;
     }
   }, []);
@@ -410,7 +568,26 @@ export function useMarketStream(authToken: string | null) {
     const res = await authFetch('/api/scan', { method: 'POST' });
     if (res.ok) {
       const data = await res.json();
-      if (data.snapshot) setSnapshot(data.snapshot);
+      if (data.snapshot) {
+        const snap = data.snapshot as DashboardSnapshot;
+        setSnapshot((prev) => {
+          const validOver = snap.contractOverSignals.filter((s) => isContractOverResult(s.result));
+          const mergedOpen = mergeOpenSignalsStable(prev?.openSignals ?? [], snap.openSignals, validOver, false);
+          saveCachedOpenSignals(mergedOpen);
+          return { ...snap, openSignals: mergedOpen, contractOverSignals: validOver };
+        });
+      }
+      if (Array.isArray(data.created)) {
+        for (const sig of data.created as TradeSignal[]) {
+          handleIncomingSignalEvent({
+            eventId: `NEW_SIGNAL-${sig.id}-once`,
+            type: 'NEW_SIGNAL',
+            signal: sig,
+            alertTitle: `[${sig.signalType}] ${sig.callPut} • ${sig.scriptName} (${sig.strikeLabel})`,
+            alertMessage: `Entry ₹${sig.entry} | T1 ₹${sig.target1} | T2 ₹${sig.target2} | SL ₹${sig.sl}`,
+          });
+        }
+      }
       pushToast({
         kind: 'INFO',
         title: 'Indicator Scan Complete',
@@ -420,7 +597,7 @@ export function useMarketStream(authToken: string | null) {
             : 'All active scripts scanned — monitoring for next 100% aligned breakout.',
       });
     }
-  }, [pushToast]);
+  }, [pushToast, handleIncomingSignalEvent]);
 
   const setFeedMode = useCallback(async (feedMode: 'LIVE_HYBRID' | 'ACTIVE_SIMULATOR') => {
     const res = await authFetch('/api/feed-mode', {
@@ -430,7 +607,12 @@ export function useMarketStream(authToken: string | null) {
     });
     if (res.ok) {
       const data = (await res.json()) as DashboardSnapshot;
-      setSnapshot(data);
+      setSnapshot((prev) => {
+        const validOver = data.contractOverSignals.filter((s) => isContractOverResult(s.result));
+        const mergedOpen = mergeOpenSignalsStable(prev?.openSignals ?? [], data.openSignals, validOver, false);
+        saveCachedOpenSignals(mergedOpen);
+        return { ...data, openSignals: mergedOpen, contractOverSignals: validOver };
+      });
       pushToast({
         kind: 'INFO',
         title:

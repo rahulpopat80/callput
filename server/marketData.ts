@@ -9,6 +9,7 @@ import {
 } from '../shared/types.ts';
 import { computeExpiryForScript, getIstParts } from './indicators.ts';
 import { getHolidayInfo } from './marketHours.ts';
+import { isDdMmmYyyyTradingDay } from '../shared/marketHolidays.ts';
 
 interface YahooMeta {
   regularMarketPrice?: number;
@@ -114,6 +115,7 @@ export class MarketDataManager {
     Map<number, { ceVol: number; ceOi: number; peVol: number; peOi: number }>
   >();
   private officialExpiryMap = new Map<string, string>();
+  private liveOptionLtpUpdatedMs = new Map<string, number>();
   private mcxCatalogRows: McxWatchRow[] = [];
   private mcxScaleFactor = new Map<string, number>();
   private swissquoteRatio = new Map<'GOLDM' | 'SILVERM', number>();
@@ -123,6 +125,10 @@ export class MarketDataManager {
     ['GOLDM', '2027-01-05'],
     ['SILVERM', '2027-02-26'],
   ]);
+  private mcxOptExpiryIso = new Map<'GOLDM' | 'SILVERM', string>();
+  private lastMcxOptDiscoveryMs = 0;
+  private lastMcxOptQuoteSyncMs = 0;
+  private openSignalStrikesProvider: () => Array<{ scriptId: string; strike: number; side: OptionSide }> = () => [];
   private yahooDailyChangePct = new Map<'XAUUSD' | 'XAGUSD', number>();
   private lastStockOcSyncMs = 0;
   private usdInr = 92.3;
@@ -292,8 +298,39 @@ export class MarketDataManager {
     return Array.from(this.states.values());
   }
 
+  public setOpenSignalStrikesProvider(
+    fn: () => Array<{ scriptId: string; strike: number; side: OptionSide }>
+  ): void {
+    this.openSignalStrikesProvider = fn;
+  }
+
   public getOfficialOptionExpiry(scriptId: string): string | undefined {
-    return this.officialExpiryMap.get(scriptId);
+    const exp = this.officialExpiryMap.get(scriptId);
+    if (!exp || !isDdMmmYyyyTradingDay(exp)) return undefined;
+    return exp;
+  }
+
+  public getVerifiedOptionLtp(
+    scriptId: string,
+    strike: number,
+    side: OptionSide
+  ): number | undefined {
+    const ltp = this.liveOptionLtpMap.get(`${scriptId}_${strike}_${side}`);
+    return typeof ltp === 'number' && Number.isFinite(ltp) && ltp > 0 ? ltp : undefined;
+  }
+
+  public getVerifiedOptionContract(
+    scriptId: string,
+    strike: number,
+    side: OptionSide
+  ): { ltp?: number; expDate?: string; isVerified: boolean } {
+    const expDate = this.getOfficialOptionExpiry(scriptId);
+    const ltp = this.getVerifiedOptionLtp(scriptId, strike, side);
+    return {
+      ltp,
+      expDate,
+      isVerified: Boolean(expDate && ltp && ltp > 0),
+    };
   }
 
   private async fetchYahooChart(
@@ -603,13 +640,181 @@ export class MarketDataManager {
       const mcxOpen = forceAll || this.isMarketOpen(settings.scripts[3], nowMs);
 
       const tasks: Promise<void>[] = [];
-      if (mcxOpen) tasks.push(this.syncMcxAndComexQuotes(nowMs));
+      if (mcxOpen) {
+        tasks.push(this.syncMcxAndComexQuotes(nowMs));
+        tasks.push(this.syncMcxOfficialExpiriesAndOptions(nowMs, forceAll));
+      }
       if (nseOpen) tasks.push(this.syncGrowwNseBseTradingView(nowMs));
 
       await Promise.all(tasks);
     } finally {
       this.exchangeInFlight = false;
     }
+  }
+
+  /**
+   * Auto-discovers real current-month MCX option expiries (Groww search API, zero hardcoding)
+   * and fetches real live MCX option strike LTP, OI, and Volume from Moneycontrol
+   * because mcxindia.com blocks cloud/Vercel IPs with Akamai HTTP 403.
+   */
+  private async syncMcxOfficialExpiriesAndOptions(nowMs: number, force = false): Promise<void> {
+    const todayIstIso = getIstParts(nowMs).dateKey;
+    const mcxs: Array<'GOLDM' | 'SILVERM'> = ['GOLDM', 'SILVERM'];
+
+    // 1. Discover exact active non-expired MCX option expiry date (every 5 min or if missing)
+    const needDiscovery =
+      force ||
+      mcxs.some((sym) => !this.mcxOptExpiryIso.get(sym) || (this.mcxOptExpiryIso.get(sym) || '') < todayIstIso) ||
+      nowMs - this.lastMcxOptDiscoveryMs >= 5 * 60 * 1000;
+
+    if (needDiscovery) {
+      this.lastMcxOptDiscoveryMs = nowMs;
+      await Promise.all(
+        mcxs.map(async (sym) => {
+          const st = this.states.get(sym);
+          if (!st || st.price <= 0) return;
+          const atm = this.getAtmStrike(st.price, st.script);
+          try {
+            const url = `https://groww.in/v1/api/search/v3/query/global/st_p_query?page=0&query=${encodeURIComponent(
+              `${sym} ${atm}`
+            )}&size=12`;
+            const r = await fetch(url, {
+              headers: { 'User-Agent': BROWSER_UA },
+              signal: AbortSignal.timeout(4000),
+            });
+            if (!r.ok) return;
+            const j = (await r.json()) as {
+              data?: {
+                content?: Array<{
+                  search_id?: string;
+                  exchange?: string;
+                  expiry?: string;
+                }>;
+              };
+            };
+            const prefix = `mcx_${sym.toLowerCase()}`;
+            const validExpiries = Array.from(
+              new Set(
+                (j?.data?.content || [])
+                  .filter(
+                    (c) =>
+                      c.exchange === 'MCX' &&
+                      typeof c.search_id === 'string' &&
+                      c.search_id.toLowerCase().startsWith(prefix) &&
+                      typeof c.expiry === 'string' &&
+                      /^\d{4}-\d{2}-\d{2}$/.test(c.expiry) &&
+                      c.expiry >= todayIstIso
+                  )
+                  .map((c) => c.expiry as string)
+              )
+            ).sort();
+            const nearestIso = validExpiries[0];
+            if (nearestIso) {
+              const ddMmm = isoToDdMmmYyyy(nearestIso);
+              if (ddMmm && isDdMmmYyyyTradingDay(ddMmm)) {
+                this.mcxOptExpiryIso.set(sym, nearestIso);
+                this.officialExpiryMap.set(sym, ddMmm);
+                st.officialOptionExpiry = ddMmm;
+              }
+            }
+          } catch {
+            // keep previously discovered expiry if available
+          }
+        })
+      );
+    }
+
+    // 2. Fetch real live MCX option LTP, OI & Volume from Moneycontrol (every 2.5s or force on boot)
+    if (!force && nowMs - this.lastMcxOptQuoteSyncMs < 2500) return;
+    this.lastMcxOptQuoteSyncMs = nowMs;
+
+    const openStrikes = this.openSignalStrikesProvider();
+    const jobs: Array<{ sym: 'GOLDM' | 'SILVERM'; expIso: string; strike: number; side: OptionSide }> = [];
+    const seenJob = new Set<string>();
+    const addJob = (sym: 'GOLDM' | 'SILVERM', expIso: string, strike: number, side: OptionSide) => {
+      if (!Number.isFinite(strike) || strike <= 0) return;
+      const key = `${sym}_${strike}_${side}`;
+      if (seenJob.has(key)) return;
+      seenJob.add(key);
+      jobs.push({ sym, expIso, strike, side });
+    };
+
+    for (const sym of mcxs) {
+      const st = this.states.get(sym);
+      const expIso = this.mcxOptExpiryIso.get(sym);
+      if (!st || !expIso || st.price <= 0) continue;
+      const step = sym === 'GOLDM' ? 500 : 1000;
+      const atm = this.getAtmStrike(st.price, st.script);
+      for (const offset of [-1, 0, 1]) {
+        addJob(sym, expIso, atm + offset * step, 'CE');
+        addJob(sym, expIso, atm + offset * step, 'PE');
+      }
+      for (const os of openStrikes) {
+        if (os.scriptId === sym) {
+          addJob(sym, expIso, os.strike, os.side);
+        }
+      }
+    }
+
+    if (jobs.length === 0) return;
+
+    await Promise.allSettled(
+      jobs.map(async ({ sym, expIso, strike, side }) => {
+        try {
+          const url = `https://priceapi.moneycontrol.com/pricefeed/mcx/commodityoptions/${sym}?expiry=${expIso}&strikePrice=${strike}.00&optionType=${side}`;
+          const r = await fetch(url, {
+            headers: { 'User-Agent': BROWSER_UA, Referer: 'https://www.moneycontrol.com/' },
+            signal: AbortSignal.timeout(4000),
+          });
+          if (!r.ok) return;
+          const j = (await r.json()) as {
+            code?: string;
+            data?: {
+              lastPrice?: string;
+              tradedVol?: string;
+              openInt?: string;
+              EXPIRY?: string;
+              lotSize?: string;
+            };
+          };
+          if (j?.code !== '200' || !j.data) return;
+          const ltp = Number(String(j.data.lastPrice || '').replace(/,/g, ''));
+          if (Number.isFinite(ltp) && ltp > 0) {
+            const key = `${sym}_${strike}_${side}`;
+            this.liveOptionLtpMap.set(key, ltp);
+            this.liveOptionLtpUpdatedMs.set(key, Date.now());
+            this.isMoneycontrolOnline = true;
+          }
+          if (j.data.EXPIRY && /^\d{4}-\d{2}-\d{2}$/.test(j.data.EXPIRY)) {
+            const ddMmm = isoToDdMmmYyyy(j.data.EXPIRY);
+            if (ddMmm && isDdMmmYyyyTradingDay(ddMmm)) {
+              this.mcxOptExpiryIso.set(sym, j.data.EXPIRY);
+              this.officialExpiryMap.set(sym, ddMmm);
+              const st = this.states.get(sym);
+              if (st) st.officialOptionExpiry = ddMmm;
+            }
+          }
+          const vol = Number(String(j.data.tradedVol || '').replace(/,/g, '')) || 0;
+          const oi = Number(String(j.data.openInt || '').replace(/,/g, '')) || 0;
+          let byStrike = this.liveOptionStatsMap.get(sym);
+          if (!byStrike) {
+            byStrike = new Map();
+            this.liveOptionStatsMap.set(sym, byStrike);
+          }
+          const cur = byStrike.get(strike) ?? { ceVol: 0, ceOi: 0, peVol: 0, peOi: 0 };
+          if (side === 'CE') {
+            cur.ceVol = vol;
+            cur.ceOi = oi;
+          } else {
+            cur.peVol = vol;
+            cur.peOi = oi;
+          }
+          byStrike.set(strike, cur);
+        } catch {
+          // ignore transient MC option timeout
+        }
+      })
+    );
   }
 
   private async syncMcxAndComexQuotes(nowMs: number): Promise<void> {
@@ -790,12 +995,15 @@ export class MarketDataManager {
             expVol.set(o.ExpiryDate, (expVol.get(o.ExpiryDate) || 0) + (o.Volume || 0));
           }
           const topExpiry = Array.from(expVol.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
-          if (topExpiry) {
-            this.officialExpiryMap.set(sym, topExpiry);
-            if (st) st.officialOptionExpiry = topExpiry;
+          if (topExpiry && isDdMmmYyyyTradingDay(topExpiry)) {
+            if (!this.mcxOptExpiryIso.get(sym)) {
+              this.officialExpiryMap.set(sym, topExpiry);
+              if (st) st.officialOptionExpiry = topExpiry;
+            }
             for (const o of optRows) {
               if (o.ExpiryDate === topExpiry) {
                 this.liveOptionLtpMap.set(`${sym}_${o.StrikePrice}_${o.OptionType}`, o.LTP);
+                this.liveOptionLtpUpdatedMs.set(`${sym}_${o.StrikePrice}_${o.OptionType}`, nowMs);
                 let byStrike = this.liveOptionStatsMap.get(sym);
                 if (!byStrike) {
                   byStrike = new Map();
@@ -1086,9 +1294,11 @@ export class MarketDataManager {
         const strike = Math.round(rawStrike / 100);
         if (row.callOption?.ltp && row.callOption.ltp > 0) {
           this.liveOptionLtpMap.set(`${scriptId}_${strike}_CE`, row.callOption.ltp);
+          this.liveOptionLtpUpdatedMs.set(`${scriptId}_${strike}_CE`, Date.now());
         }
         if (row.putOption?.ltp && row.putOption.ltp > 0) {
           this.liveOptionLtpMap.set(`${scriptId}_${strike}_PE`, row.putOption.ltp);
+          this.liveOptionLtpUpdatedMs.set(`${scriptId}_${strike}_PE`, Date.now());
         }
         const cur = byStrike.get(strike) ?? { ceVol: 0, ceOi: 0, peVol: 0, peOi: 0 };
         if (row.callOption) {
@@ -1368,7 +1578,7 @@ export class MarketDataManager {
         : undefined;
     const dec = script.segment === 'MCX' ? 1 : 2;
     if (officialLtp && officialLtp > 0 && raw.length > 0 && raw[raw.length - 1].close > 0) {
-      const ratio = Math.min(4, Math.max(0.25, officialLtp / raw[raw.length - 1].close));
+      const ratio = Math.min(10, Math.max(0.1, officialLtp / raw[raw.length - 1].close));
       return raw.map((bar) => ({
         ...bar,
         open: this.roundPrice(Math.max(0.5, bar.open * ratio), dec),

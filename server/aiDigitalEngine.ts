@@ -20,6 +20,7 @@ import {
   getIstParts,
 } from './indicators.ts';
 import { MarketDataManager } from './marketData.ts';
+import { isOptionContractVerified } from '../shared/optionContractGuard.ts';
 
 export interface AiDigitalPrecomputed {
   vwap: number[];
@@ -315,7 +316,22 @@ export function evaluateAiDigitalAtClosedBar(
     script.segment === 'STOCK' ? settings.stocks.strikeSelection : 'ATM'
   );
   const signalRefMs = isHistoricalScan ? barMs : Date.now();
-  const rawOptPrice = market.computeOptionPrice(bar.close, strike, side, script, signalRefMs, 0);
+  const officialOptExp = market.getOfficialOptionExpiry(script.id);
+  const verifiedLtp = market.getVerifiedOptionLtp(script.id, strike, side);
+  const verification = isOptionContractVerified({
+    feedMode: settings.execution.feedMode,
+    segment: script.segment,
+    officialExpDate: officialOptExp,
+    officialLtp: verifiedLtp,
+  });
+  if (!verification.ok) {
+    return null;
+  }
+
+  const rawOptPrice =
+    settings.execution.feedMode === 'LIVE_HYBRID' && verifiedLtp && verifiedLtp > 0
+      ? verifiedLtp
+      : market.computeOptionPrice(bar.close, strike, side, script, signalRefMs, 0);
   const roundOpt = (v: number) =>
     script.segment === 'MCX' ? Math.round(v) : Math.round(v * 20) / 20;
 
@@ -343,7 +359,6 @@ export function evaluateAiDigitalAtClosedBar(
     )
   );
 
-  const officialOptExp = market.getOfficialOptionExpiry(script.id);
   const expiryInfo = computeExpiryForScript(
     script,
     signalRefMs,

@@ -50,9 +50,9 @@ export const DEFAULT_SCRIPTS: ScriptConfig[] = [
     yahooSymbol: 'GC=F',
     segment: 'MCX',
     lotSize: 10, // 100g lot quoted per 10g
-    strikeStep: 100,
+    strikeStep: 500,
     expiryType: 'MONTHLY',
-    expiryWeekday: 5,
+    expiryWeekday: 2, // Official MCX Gold Mini options roll near month-end Tue (always overridden by live feed)
     superTrendLengthOverride: 7,
     superTrendFactorOverride: 2,
     enabled: true,
@@ -65,9 +65,9 @@ export const DEFAULT_SCRIPTS: ScriptConfig[] = [
     yahooSymbol: 'SI=F',
     segment: 'MCX',
     lotSize: 5, // 5 kg lot quoted per 1kg
-    strikeStep: 250,
+    strikeStep: 1000,
     expiryType: 'MONTHLY',
-    expiryWeekday: 5,
+    expiryWeekday: 1, // Official MCX Silver Mini options roll near month-end Mon (always overridden by live feed)
     superTrendLengthOverride: 7,
     superTrendFactorOverride: 2.5, // Pro adjustment for Silver Mini volatility
     enabled: true,

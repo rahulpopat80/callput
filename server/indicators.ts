@@ -7,6 +7,7 @@ import {
   OHLCVBar,
   ScriptConfig,
 } from '../shared/types.ts';
+import { isDdMmmYyyyTradingDay, rollBackToTradingDay } from '../shared/marketHolidays.ts';
 
 const MONTHS_UPPER = [
   'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
@@ -101,7 +102,7 @@ export function computeExpiryForScript(
   const ist = getIstParts(nowMs);
   const todayUtc = new Date(Date.UTC(ist.year, ist.month - 1, ist.day));
 
-  if (options?.overrideExpDate) {
+  if (options?.overrideExpDate && isDdMmmYyyyTradingDay(options.overrideExpDate)) {
     const expMs = parseDdMmmYyyyToUtcMs(options.overrideExpDate);
     if (expMs !== null && expMs >= todayUtc.getTime()) {
       const days = Math.round((expMs - todayUtc.getTime()) / (24 * 60 * 60 * 1000));
@@ -116,14 +117,19 @@ export function computeExpiryForScript(
   }
 
   if (script.expiryType === 'WEEKLY' && !options?.forceMonthly) {
-    const diff = (script.expiryWeekday - ist.weekday + 7) % 7;
-    const exp = new Date(todayUtc);
-    exp.setUTCDate(exp.getUTCDate() + diff);
+    let diff = (script.expiryWeekday - ist.weekday + 7) % 7;
+    let rawExp = new Date(todayUtc);
+    rawExp.setUTCDate(rawExp.getUTCDate() + diff);
+    let exp = rollBackToTradingDay(rawExp);
+    if (exp.getTime() < todayUtc.getTime()) {
+      rawExp = new Date(todayUtc);
+      rawExp.setUTCDate(rawExp.getUTCDate() + diff + 7);
+      exp = rollBackToTradingDay(rawExp);
+    }
+    diff = Math.round((exp.getTime() - todayUtc.getTime()) / (24 * 60 * 60 * 1000));
     const expDate = formatUtcDateAsExpiry(exp);
-    const lastMonthly = getLastWeekdayOfMonth(
-      exp.getUTCFullYear(),
-      exp.getUTCMonth(),
-      script.expiryWeekday
+    const lastMonthly = rollBackToTradingDay(
+      getLastWeekdayOfMonth(exp.getUTCFullYear(), exp.getUTCMonth(), script.expiryWeekday)
     );
     const isActuallyMonthly = exp.getTime() === lastMonthly.getTime();
     return {
@@ -135,12 +141,16 @@ export function computeExpiryForScript(
     };
   }
 
-  // MONTHLY expiry
-  let exp = getLastWeekdayOfMonth(ist.year, ist.month - 1, script.expiryWeekday);
+  // MONTHLY expiry (always roll backward off weekends / Indian trading holidays)
+  let exp = rollBackToTradingDay(
+    getLastWeekdayOfMonth(ist.year, ist.month - 1, script.expiryWeekday)
+  );
   if (exp.getTime() < todayUtc.getTime()) {
     const nextMonth0 = ist.month === 12 ? 0 : ist.month;
     const nextYear = ist.month === 12 ? ist.year + 1 : ist.year;
-    exp = getLastWeekdayOfMonth(nextYear, nextMonth0, script.expiryWeekday);
+    exp = rollBackToTradingDay(
+      getLastWeekdayOfMonth(nextYear, nextMonth0, script.expiryWeekday)
+    );
   }
 
   let daysToExpiry = Math.round((exp.getTime() - todayUtc.getTime()) / (24 * 60 * 60 * 1000));
@@ -151,7 +161,9 @@ export function computeExpiryForScript(
     const curMonth0 = exp.getUTCMonth();
     const nextMonth0 = curMonth0 === 11 ? 0 : curMonth0 + 1;
     const nextYear = curMonth0 === 11 ? exp.getUTCFullYear() + 1 : exp.getUTCFullYear();
-    exp = getLastWeekdayOfMonth(nextYear, nextMonth0, script.expiryWeekday);
+    exp = rollBackToTradingDay(
+      getLastWeekdayOfMonth(nextYear, nextMonth0, script.expiryWeekday)
+    );
     daysToExpiry = Math.round((exp.getTime() - todayUtc.getTime()) / (24 * 60 * 60 * 1000));
     isNextMonthRoll = true;
   }

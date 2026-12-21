@@ -459,6 +459,15 @@ export interface DashboardSnapshot {
   dataSourceLabel: string;
 }
 
+export interface SignalEventItem {
+  eventId: string;
+  timestamp: number;
+  type: 'NEW_SIGNAL' | 'SIGNAL_CLOSED' | 'SIGNAL_UPDATED';
+  signal?: TradeSignal;
+  alertTitle?: string;
+  alertMessage?: string;
+}
+
 export interface TickUpdatePacket {
   type: 'TICK_BATCH';
   serverTimeMs: number;
@@ -473,6 +482,7 @@ export interface TickUpdatePacket {
     t1Hit: boolean;
     chancePct: number;
   }[];
+  signalEvents?: SignalEventItem[];
   accuracy: AccuracyMetrics;
   accuracyInd1: AccuracyMetrics;
   accuracyInd2: AccuracyMetrics;
